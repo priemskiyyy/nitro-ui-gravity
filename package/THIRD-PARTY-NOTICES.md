@@ -33,14 +33,15 @@
 | [rapier2d](https://github.com/dimforge/rapier) | 0.36.1 | Apache-2.0 | [1](#text-1) |
 | [rawpointer](https://github.com/bluss/rawpointer/) | 0.2.1 | MIT/Apache-2.0 | [4](#text-4), [12](#text-12) |
 | [robust](https://github.com/georust/robust) | 1.2.0 | MIT OR Apache-2.0 | [4](#text-4), [23](#text-23) |
+| [safe_arch](https://github.com/Lokathor/safe_arch) | 1.2.0 | Zlib OR Apache-2.0 OR MIT | [7](#text-7), [24](#text-24), [25](#text-25) |
 | [simba](https://github.com/dimforge/simba) | 0.10.2 | Apache-2.0 | [21](#text-21) |
-| [slab](https://github.com/tokio-rs/slab) | 0.4.12 | MIT | [24](#text-24) |
-| [smallvec](https://github.com/smallvec/smallvec) | 1.16.6 | MIT OR Apache-2.0 | [4](#text-4), [25](#text-25) |
-| [spade](https://github.com/Stoeoef/spade) | 2.15.1 | MIT OR Apache-2.0 | [26](#text-26), [27](#text-27) |
-| [static_assertions](https://github.com/nvzqz/static-assertions-rs) | 1.1.0 | MIT OR Apache-2.0 | [26](#text-26), [28](#text-28) |
-| [thiserror](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | [29](#text-29), [17](#text-17) |
-| [typenum](https://github.com/paholg/typenum) | 1.20.1 | MIT OR Apache-2.0 | [30](#text-30), [31](#text-31), [32](#text-32) |
-| [wide](https://github.com/Lokathor/wide) | 1.7.1 | Zlib OR Apache-2.0 OR MIT | [33](#text-33), [34](#text-34), [35](#text-35) |
+| [slab](https://github.com/tokio-rs/slab) | 0.4.12 | MIT | [26](#text-26) |
+| [smallvec](https://github.com/smallvec/smallvec) | 1.16.6 | MIT OR Apache-2.0 | [4](#text-4), [27](#text-27) |
+| [spade](https://github.com/Stoeoef/spade) | 2.15.1 | MIT OR Apache-2.0 | [28](#text-28), [29](#text-29) |
+| [static_assertions](https://github.com/nvzqz/static-assertions-rs) | 1.1.0 | MIT OR Apache-2.0 | [28](#text-28), [30](#text-30) |
+| [thiserror](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | [31](#text-31), [17](#text-17) |
+| [typenum](https://github.com/paholg/typenum) | 1.20.1 | MIT OR Apache-2.0 | [32](#text-32), [33](#text-33), [34](#text-34) |
+| [wide](https://github.com/Lokathor/wide) | 1.7.1 | Zlib OR Apache-2.0 OR MIT | [35](#text-35), [36](#text-36), [37](#text-37) |
 
 ## Licence texts
 
@@ -739,7 +740,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 7
 
-For bytemuck 1.25.2.
+For bytemuck 1.25.2, safe_arch 1.2.0.
 
 ```
 Apache License
@@ -2045,6 +2046,40 @@ DEALINGS IN THE SOFTWARE.
 
 ### Text 24
 
+For safe_arch 1.2.0.
+
+```
+MIT License
+
+Copyright (c) 2023 Daniel "Lokathor" Gee.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Text 25
+
+For safe_arch 1.2.0.
+
+```
+Copyright (c) 2020 Daniel "Lokathor" Gee.
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+
+3. This notice may not be removed or altered from any source distribution.
+```
+
+### Text 26
+
 For slab 0.4.12.
 
 ```
@@ -2075,7 +2110,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 25
+### Text 27
 
 For smallvec 1.16.6.
 
@@ -2107,7 +2142,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 26
+### Text 28
 
 For spade 2.15.1, static_assertions 1.1.0.
 
@@ -2315,7 +2350,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 27
+### Text 29
 
 For spade 2.15.1.
 
@@ -2347,7 +2382,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 28
+### Text 30
 
 For static_assertions 1.1.0.
 
@@ -2375,7 +2410,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 29
+### Text 31
 
 For thiserror 2.0.21.
 
@@ -2558,7 +2593,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### Text 30
+### Text 32
 
 For typenum 1.20.1.
 
@@ -2566,7 +2601,7 @@ For typenum 1.20.1.
 MIT OR Apache-2.0
 ```
 
-### Text 31
+### Text 33
 
 For typenum 1.20.1.
 
@@ -2774,7 +2809,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 32
+### Text 34
 
 For typenum 1.20.1.
 
@@ -2802,7 +2837,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 33
+### Text 35
 
 For wide 1.7.1.
 
@@ -3010,7 +3045,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 34
+### Text 36
 
 For wide 1.7.1.
 
@@ -3038,7 +3073,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 35
+### Text 37
 
 For wide 1.7.1.
 
