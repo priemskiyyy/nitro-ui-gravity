@@ -5,7 +5,7 @@ Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its vi
 > [!WARNING]
 > An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS only, and NitroUI itself is in alpha.
 
-<img alt="The demo app on an iPhone simulator, on its three screens. First Home at rest: a control bar with Drop it, Earth, slow-motion, confetti and boom buttons, a switcher between Home, Settings and Playground, the word GRAVITY in tilted candy-coloured letter tiles, weather and music widgets, a notification, app icons, a Tap me mid-air button, a switch, and chips including a frame-rate meter at 0 fps. Then Settings with its screws loosened: rows with a screw at each end hang crooked from one of them, propped on each other, the last one tipped steeply. Then the Playground, a Galton board, with coloured balls pouring through rows of pinned pegs between two rails. Last, the same balls settled in the bins at the bottom." src="docs/fall.png">
+<img alt="The demo app on an iPhone simulator, on its four screens, each falling. First Home, just dropped: a wrecking ball on a chain swings down from a girder at the top left, as the candy-coloured letters of GRAVITY fly about, and the widgets, a notification, app icons, a Tap me mid-air button, a switch and a frame-rate chip at 59 fps tip and tumble. Then Settings with its screws loosened: rows hang crooked, each from one of its screws, propped on each other, the last one tipped steeply. Then the Galton board, with coloured balls pouring through rows of pinned pegs towards the bins at the bottom. Last, the Tower blasted apart: pillars, slabs and green bug tiles fly up and away, while an orange ball still sits in a wooden slingshot on the left." src="docs/fall.png">
 
 ## Using it
 
@@ -80,10 +80,12 @@ The views stay real views while they fall. Physics moves them through their tran
 
 ## The demo
 
-- Three screens, under the switcher at the top: **Home**, **Settings** and a **Playground**. Switching from a fallen screen rewinds it first.
+- Four screens, under the switcher at the top: **Home**, **Settings**, a **Board** and a **Tower**. Switching from a fallen screen rewinds it first.
 - **Drop it** tosses the screen into the air and lets it fall, as shaking does, and **⏪ Rewind** plays the fall backwards to put it back. Once it's down, a shake throws it about instead.
+- **Home** has a wrecking ball: eight links joined into a chain, pinned to a girder, with a ball 25 times as dense as a view at the end. It lies along the girder until the screen drops, then swings down through the letters. Tapping a link breaks the chain there.
 - **Settings** works: its rows set the gravity, slow motion and sound, even while they hang. Turning **Screws** off throws the rows up, and each comes down hanging from one of its two screws, propped on its neighbours. Tapping a hanging row pulls out its last screw. Turning it back on rewinds.
-- The **Playground** is a Galton board made of views: 59 pegs pinned through their centres, rails and bin walls pinned at both ends, and a hopper of 30 balls that pours through them into a bell curve. Tapping a peg pulls it out.
+- The **Board** is a Galton board made of views: 59 pegs pinned through their centres, rails and bin walls pinned at both ends, and a hopper of 30 balls that pours through them into a bell curve. Tapping a peg pulls it out.
+- The **Tower** is three storeys of blocks with a bug in each and one on the roof, and a heavy ball in a slingshot. Its fall is on, steadied, whenever the tower is up, so the tower stands until something hits it and the ball is always ready: pull it back and let go. **⏪ Rewind** builds the tower again.
 - The mode button switches between Earth, the Moon, Zero-G and Bouncy, and 🐢 turns slow motion on and off.
 - 🎉 pours twenty round emoji into the fall with `fall.add`, up to five times. They fade away when the screen is put back.
 - 💥 blasts from the middle of the floor, and tapping a card blasts from that card, dropping the screen first if it's still up.

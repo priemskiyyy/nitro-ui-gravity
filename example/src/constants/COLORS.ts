@@ -8,6 +8,7 @@ export const COLORS = {
   VIOLET: "#7c4dff",
   GREEN: "#34c759",
   SHADOW: "#5b2a8626",
+  STEEL: "#4a4560",
 };
 
 /** Cream at the top left, through pink, to sky blue at the bottom right. */

@@ -3,9 +3,8 @@ import { type Fall, Gravity } from "nitro-ui-gravity";
 import { AnimationCurve, type ViewRef } from "nitro-ui-renderer";
 import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 
-import { MODES } from "constants/MODES";
-import type { Mode } from "types/Mode";
-import type { Mount, Spot } from "types/Mount";
+import { useFallSettings } from "hooks/useFallSettings";
+import type { Mount, Size, Spot } from "types/Mount";
 import { assertUnreachable } from "utils/assertUnreachable";
 import { centreOf } from "utils/centreOf";
 
@@ -17,44 +16,78 @@ type Pile =
 
 export type PileStatus = Pile["type"];
 
-/** A piece's view, and how it's held when the pile drops. */
-type Piece = { view: NativeView; mount: Mount };
+/** A piece's view, how it's held when the pile drops, and how heavy it is for its size, as a share of the usual. */
+type Piece = { view: NativeView; mount: Mount; density: number };
+
+/** How a piece is held when the pile drops, and how heavy it is: free, and as heavy as any other, unless told. */
+type PieceOptions = { mount?: Mount; density?: number };
+
+/** Whether a drop loosens the screws, so screwed pieces hang from them instead of falling. */
+type DropOptions = { isLoose: boolean };
 
 type PileOptions = {
   /** Whether a drop throws everything into the air before it falls. */
   shouldToss: boolean;
+  /** Whether a drop stops every piece's spin, so a stack laid out to stand stands until something knocks it. */
+  shouldSteady: boolean;
 };
 
 /** The most showers of confetti at once: a hundred emoji on top of the screen's own views. */
 const MAX_SHOWERS = 5;
 
-/** How fast time passes in slow motion, as a share of real time. */
-const SLOW_MOTION = 0.25;
-
 /** How long confetti takes to fade away when the screen is put back, in seconds. */
 const CONFETTI_FADE = 0.35;
 
 const FREE: Mount = { type: "FREE" };
+const TIGHT: DropOptions = { isLoose: false };
+const LOOSE: DropOptions = { isLoose: true };
 
-const applyMode = (fall: Fall, mode: Mode) => {
-  fall.setGravityScale(MODES[mode].gravityScale);
-  fall.setBounciness(MODES[mode].bounciness);
+const pinAt = (fall: Fall, view: NativeView, spots: Spot[], size: Size) => {
+  for (const spot of spots) {
+    const point = spot(size);
+    fall.pin(view, point.x, point.y);
+  }
 };
 
-const timeScaleOf = (isSlowMotion: boolean) => (isSlowMotion ? SLOW_MOTION : 1);
-
-const volumeOf = (isSoundOn: boolean) => (isSoundOn ? 1 : 0);
-
-/** Where `mount` holds its view in a fall: nowhere if it lets it fall. */
-const spotsOf = (mount: Mount, isLoose: boolean): Spot[] => {
+/**
+ * Holds `piece` in `fall` as its mount says, with its spots found on it at `size`, and says whether a tap takes it
+ * out. A piece linked to one that isn't there falls free, and a tap doesn't take a view out of the sling: pulling it
+ * back does.
+ */
+const holdPiece = (
+  fall: Fall,
+  piece: Piece,
+  size: Size,
+  pieces: Map<string, Piece>,
+  { isLoose }: DropOptions
+): boolean => {
+  const { view, mount } = piece;
   if (mount.type === "FREE") {
-    return [];
+    return false;
   }
   if (mount.type === "PINNED") {
-    return mount.spots;
+    pinAt(fall, view, mount.spots, size);
+    return true;
   }
   if (mount.type === "SCREWED") {
-    return isLoose ? mount.spots : [];
+    if (!isLoose) {
+      return false;
+    }
+    pinAt(fall, view, mount.spots, size);
+    return true;
+  }
+  if (mount.type === "LINKED") {
+    const other = pieces.get(mount.to);
+    if (other === undefined) {
+      return false;
+    }
+    const point = mount.spot(size);
+    fall.join(view, other.view, point.x, point.y);
+    return true;
+  }
+  if (mount.type === "SLUNG") {
+    fall.sling(view);
+    return false;
   }
   return assertUnreachable(mount);
 };
@@ -62,10 +95,10 @@ const spotsOf = (mount: Mount, isLoose: boolean): Spot[] => {
 /**
  * Every view registered with `register` falls together: when the phone is shaken, `toggle` is called, or something
  * blasts. Once they're down, shaking throws them about, and `toggle` rewinds them home. Pinned pieces hang from their
- * pins, and screwed ones from their screws once the screws are loosened. Showers of confetti join the same fall, and
- * fade away as it's put back.
+ * pins, screwed ones from their screws once the screws are loosened, and linked ones from the pieces they're linked
+ * to. Showers of confetti join the same fall, and fade away as it's put back.
  */
-export const usePile = ({ shouldToss }: PileOptions) => {
+export const usePile = ({ shouldToss, shouldSteady }: PileOptions) => {
   const pieces = useRef(new Map<string, Piece>());
   /** The views in the fall now, to tell a shower's views from them. */
   const falling = useRef(new Set<NativeView>());
@@ -76,12 +109,11 @@ export const usePile = ({ shouldToss }: PileOptions) => {
   const [pile, setPile] = useState<Pile>({ type: "STILL" });
   /** The pieces hanging from a pin or a screw now, by id. */
   const [held, setHeld] = useState(new Set<string>());
-  const [mode, setMode] = useState<Mode>("EARTH");
-  const [isSlowMotion, setIsSlowMotion] = useState(false);
-  const [isSoundOn, setIsSoundOn] = useState(true);
   const [showers, setShowers] = useState(0);
+  const settings = useFallSettings();
+  const current = pile.type === "FALLING" ? pile.fall : null;
 
-  const drop = (isLoose: boolean): Fall => {
+  const drop = (options: DropOptions): Fall => {
     // Measured before the fall moves anything, so each spot is found on the view as it's laid out.
     const sizes = new Map(
       [...pieces.current].map(([id, piece]) => [
@@ -91,31 +123,30 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     );
     const views = [...pieces.current.values()].map((piece) => piece.view);
     const fall = Gravity.drop(views);
-    applyMode(fall, mode);
-    fall.setTimeScale(timeScaleOf(isSlowMotion));
-    fall.setSoundVolume(volumeOf(isSoundOn));
+    settings.apply(fall);
+    if (shouldSteady) {
+      fall.steady();
+    }
     const hanging = new Set<string>();
     for (const [id, piece] of pieces.current) {
-      const spots = spotsOf(piece.mount, isLoose);
+      fall.setDensity(piece.view, piece.density);
       const size = sizes.get(id);
-      if (spots.length === 0 || size === undefined) {
-        continue;
+      if (
+        size !== undefined &&
+        holdPiece(fall, piece, size, pieces.current, options)
+      ) {
+        hanging.add(id);
       }
-      for (const spot of spots) {
-        const point = spot(size);
-        fall.pin(piece.view, point.x, point.y);
-      }
-      hanging.add(id);
     }
     falling.current = new Set(views);
     setHeld(hanging);
-    setPile({ type: "FALLING", fall, isLoose });
+    setPile({ type: "FALLING", fall, isLoose: options.isLoose });
     return fall;
   };
 
-  /** Drops everything, thrown into the air first if the screen wants it, with the screws loosened if `isLoose`. */
-  const fling = (isLoose: boolean) => {
-    const fall = drop(isLoose);
+  /** Drops everything, thrown into the air first if the screen wants it. */
+  const fling = (options: DropOptions) => {
+    const fall = drop(options);
     if (shouldToss) {
       fall.toss();
     }
@@ -154,9 +185,10 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     }
   }, [showers]);
 
-  const toggle = () => {
+  /** Drops everything if it's up, as `options` say, or rewinds it home if it's down. */
+  const toggleWith = (options: DropOptions) => {
     if (pile.type === "STILL") {
-      fling(false);
+      fling(options);
       return;
     }
     if (pile.type === "FALLING") {
@@ -167,6 +199,18 @@ export const usePile = ({ shouldToss }: PileOptions) => {
       return;
     }
     assertUnreachable(pile);
+  };
+
+  const toggle = () => {
+    toggleWith(TIGHT);
+  };
+
+  /**
+   * Loosens the screws, so screwed pieces are thrown up and swing down to hang from one screw each while the rest
+   * fall, or, once anything is down, tightens them: everything goes back.
+   */
+  const toggleScrews = () => {
+    toggleWith(LOOSE);
   };
 
   /** Puts everything back if it's down, and resolves once it's all home. */
@@ -183,29 +227,10 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     return assertUnreachable(pile);
   };
 
-  /**
-   * Loosens the screws, so screwed pieces are thrown up and swing down to hang from one screw each while the rest
-   * fall, or, once anything is down, tightens them: everything goes back.
-   */
-  const toggleScrews = () => {
-    if (pile.type === "STILL") {
-      fling(true);
-      return;
-    }
-    if (pile.type === "FALLING") {
-      void putBack(pile.fall);
-      return;
-    }
-    if (pile.type === "RESTORING") {
-      return;
-    }
-    assertUnreachable(pile);
-  };
-
   /** Blasts everything away from `(x, y)`, in the window's coordinates, dropping it first if it's still up. */
   const blast = (x: number, y: number) => {
     if (pile.type === "STILL") {
-      drop(false).blast(x, y);
+      drop(TIGHT).blast(x, y);
       return;
     }
     if (pile.type === "FALLING") {
@@ -218,7 +243,10 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     assertUnreachable(pile);
   };
 
-  /** Tapping the piece `id`: if it hangs from a pin or a screw, it comes off, and otherwise everything blasts away. */
+  /**
+   * Tapping the piece `id`: if anything holds it, a pin, a screw or a link, it comes off, and otherwise everything
+   * blasts away.
+   */
   const press = (id: string, view: NativeView) => {
     if (pile.type === "FALLING" && held.has(id)) {
       pile.fall.unpin(view);
@@ -227,28 +255,6 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     }
     const centre = centreOf(view);
     blast(centre.x, centre.y);
-  };
-
-  const cycleMode = () => {
-    const next = MODES[mode].next;
-    setMode(next);
-    if (pile.type === "FALLING") {
-      applyMode(pile.fall, next);
-    }
-  };
-
-  const toggleSlowMotion = () => {
-    setIsSlowMotion(!isSlowMotion);
-    if (pile.type === "FALLING") {
-      pile.fall.setTimeScale(timeScaleOf(!isSlowMotion));
-    }
-  };
-
-  const toggleSound = () => {
-    setIsSoundOn(!isSoundOn);
-    if (pile.type === "FALLING") {
-      pile.fall.setSoundVolume(volumeOf(!isSoundOn));
-    }
   };
 
   const rain = () => {
@@ -261,7 +267,7 @@ export const usePile = ({ shouldToss }: PileOptions) => {
   // A shower's views exist only once React has drawn them, so they join the fall from an effect.
   const handleShower = useEffectEvent(() => {
     if (pile.type === "STILL") {
-      fling(false);
+      fling(TIGHT);
       return;
     }
     if (pile.type === "FALLING") {
@@ -292,7 +298,7 @@ export const usePile = ({ shouldToss }: PileOptions) => {
   // Shaking drops everything. Once it's down, a shake throws it about instead, which the fall does by itself.
   const handleShake = useEffectEvent(() => {
     if (pile.type === "STILL") {
-      fling(false);
+      fling(TIGHT);
     }
   });
 
@@ -303,14 +309,14 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     };
   }, []);
 
-  /** A ref for the view of the piece `id`, which keeps it in the pile while it's mounted, held by `mount`. */
+  /** A ref for the view of the piece `id`, which keeps it in the pile while it's mounted, held and weighed as told. */
   const register =
-    (id: string, mount: Mount = FREE) =>
+    (id: string, { mount = FREE, density = 1 }: PieceOptions = {}) =>
     (view: NativeView | null) => {
       if (view === null) {
         return undefined;
       }
-      pieces.current.set(id, { view, mount });
+      pieces.current.set(id, { view, mount, density });
       return () => {
         pieces.current.delete(id);
       };
@@ -318,12 +324,12 @@ export const usePile = ({ shouldToss }: PileOptions) => {
 
   return {
     status: pile.type,
-    fall: pile.type === "FALLING" ? pile.fall : null,
+    fall: current,
     /** Whether the screws are out, with the screwed pieces hanging or fallen. */
     isLoose: pile.type === "FALLING" && pile.isLoose,
-    mode,
-    isSlowMotion,
-    isSoundOn,
+    mode: settings.mode,
+    isSlowMotion: settings.isSlowMotion,
+    isSoundOn: settings.isSoundOn,
     showers,
     confettiLayer,
     register,
@@ -334,9 +340,15 @@ export const usePile = ({ shouldToss }: PileOptions) => {
     toggleScrews,
     blast,
     press,
-    cycleMode,
-    toggleSlowMotion,
-    toggleSound,
+    cycleMode: () => {
+      settings.cycleMode(current);
+    },
+    toggleSlowMotion: () => {
+      settings.toggleSlowMotion(current);
+    },
+    toggleSound: () => {
+      settings.toggleSound(current);
+    },
     rain,
   };
 };

@@ -10,8 +10,9 @@ export const BOARD_WIDTH = COLUMN * COLUMNS;
 
 export const BALL_SIZE = 24;
 export const PEG_SIZE = 10;
-export const DIVIDER_WIDTH = 6;
-export const DIVIDER_HEIGHT = 150;
+/** How thick the board's walls are, and how tall the walls between its bins. */
+export const WALL_WIDTH = 6;
+export const BIN_WALL_HEIGHT = 150;
 
 /** Where the hopper of balls and the pegs start, in points below the board's title. */
 export const HOPPER_TOP = 96;
@@ -57,10 +58,10 @@ export const PEGS: Place[] = Array.from({ length: PEG_ROWS }, (_, row) =>
 ).flat();
 
 /** The centres of the walls between the bins, on the inner lines of the columns. */
-export const DIVIDERS: Place[] = Array.from(
+export const BIN_WALLS: Place[] = Array.from(
   { length: COLUMNS - 1 },
   (_, index) => ({
-    id: `divider-${String(index)}`,
+    id: `bin-wall-${String(index)}`,
     x: (index + 1) * COLUMN,
     y: 0,
   })
