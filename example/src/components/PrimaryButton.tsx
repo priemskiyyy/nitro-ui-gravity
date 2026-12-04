@@ -8,8 +8,8 @@ import { useTapGesture } from "hooks/useTapGesture";
 
 const LABELS: Record<PileStatus, string> = {
   STILL: "Drop it",
-  FALLING: "Put back",
-  RESTORING: "Coming…",
+  FALLING: "⏪ Rewind",
+  RESTORING: "Rewinding…",
 };
 
 type PrimaryButtonProps = {

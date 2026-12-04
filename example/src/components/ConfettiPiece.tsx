@@ -27,8 +27,10 @@ const ConfettiPiece: React.FunctionComponent<ConfettiPieceProps> = ({
       alignItems: "center",
       justifyContent: "center",
     }}
+    // Emoji are round enough to roll, and a round body slips between a board's pegs.
+    style={{ cornerRadius: CONFETTI_SIZE / 2 }}
   >
-    <Text fontSize={26}>{emoji}</Text>
+    <Text fontSize={24}>{emoji}</Text>
   </View>
 );
 
