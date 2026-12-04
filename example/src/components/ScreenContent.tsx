@@ -1,8 +1,9 @@
 import type React from "react";
 
 import HomeScreen from "components/HomeScreen";
-import PlaygroundScreen from "components/PlaygroundScreen";
+import BoardScreen from "components/BoardScreen";
 import SettingsScreen from "components/SettingsScreen";
+import TowerScreen from "components/TowerScreen";
 import type { PileControls } from "hooks/usePile";
 import type { Screen } from "types/Screen";
 import { assertUnreachable } from "utils/assertUnreachable";
@@ -25,8 +26,11 @@ const ScreenContent: React.FunctionComponent<ScreenContentProps> = ({
   if (screen === "SETTINGS") {
     return <SettingsScreen top={top} pile={pile} />;
   }
-  if (screen === "PLAYGROUND") {
-    return <PlaygroundScreen top={top} pile={pile} />;
+  if (screen === "BOARD") {
+    return <BoardScreen top={top} pile={pile} />;
+  }
+  if (screen === "TOWER") {
+    return <TowerScreen top={top} pile={pile} />;
   }
   return assertUnreachable(screen);
 };

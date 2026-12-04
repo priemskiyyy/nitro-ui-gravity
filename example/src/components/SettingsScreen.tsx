@@ -52,7 +52,7 @@ const SettingsScreen: React.FunctionComponent<SettingsScreenProps> = ({
     const side = sideOf(index);
     return {
       screws: screwsOf(id, side),
-      ref: pile.register(id, mountOf(side)),
+      ref: pile.register(id, { mount: mountOf(side) }),
       onPress: (view: NativeView) => {
         pile.press(id, view);
       },

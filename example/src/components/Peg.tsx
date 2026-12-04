@@ -3,7 +3,7 @@ import { View, type ViewRef } from "nitro-ui-renderer";
 import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 
 import { COLORS } from "constants/COLORS";
-import { PEG_SIZE } from "constants/PLAYGROUND";
+import { PEG_SIZE } from "constants/BOARD";
 import { useTapGesture } from "hooks/useTapGesture";
 
 type PegProps = {

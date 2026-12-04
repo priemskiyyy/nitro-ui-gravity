@@ -10,24 +10,27 @@ import { COLORS } from "constants/COLORS";
 import {
   BALL_SIZE,
   BALLS,
+  BIN_WALLS,
   BOARD_WIDTH,
-  DIVIDER_WIDTH,
-  DIVIDERS,
   HOPPER_TOP,
   PEG_SIZE,
   PEGS,
   PEGS_TOP,
   RAILS,
   RAILS_RISE,
-} from "constants/PLAYGROUND";
+  WALL_WIDTH,
+} from "constants/BOARD";
 import { atBottom, atCentre, atTop } from "constants/SPOTS";
 import type { PileControls } from "hooks/usePile";
 import type { Mount } from "types/Mount";
 
+/** Pinned through its centre, a peg turns only when something hits it. */
+const PEG: Mount = { type: "PINNED", spots: [atCentre] };
+
 /** Pinned at both ends, a wall holds still. */
 const WALL: Mount = { type: "PINNED", spots: [atTop, atBottom] };
 
-type PlaygroundScreenProps = {
+type BoardScreenProps = {
   /** Where the content starts, in points from the top of the screen. */
   top: number;
   pile: PileControls;
@@ -35,7 +38,7 @@ type PlaygroundScreenProps = {
 
 // A Galton board made of views: pegs pinned through their centres, rails and walls between the bins pinned at both
 // ends, and a hopper of balls that pours through them. The title stays up, as the board's frame.
-const PlaygroundScreen: React.FunctionComponent<PlaygroundScreenProps> = ({
+const BoardScreen: React.FunctionComponent<BoardScreenProps> = ({
   top,
   pile,
 }) => {
@@ -47,7 +50,7 @@ const PlaygroundScreen: React.FunctionComponent<PlaygroundScreenProps> = ({
     <View layout={{ flex: 1, alignItems: "center" }}>
       <View layout={{ flex: 1, width: BOARD_WIDTH }}>
         <View layout={{ position: "absolute", top, left: 0, right: 0, gap: 4 }}>
-          <LargeTitle text="Playground" />
+          <LargeTitle text="Galton board" />
           <View layout={{ paddingHorizontal: 4 }}>
             <Text fontSize={15} color={COLORS.INK_SOFT}>
               Pegs are pinned views. Tap one to pull it out.
@@ -57,9 +60,12 @@ const PlaygroundScreen: React.FunctionComponent<PlaygroundScreenProps> = ({
         {BALLS.map((ball) => (
           <Ball
             key={ball.id}
+            size={BALL_SIZE}
             colors={ball.colors}
-            left={ball.x - BALL_SIZE / 2}
-            top={top + HOPPER_TOP + ball.y - BALL_SIZE / 2}
+            position={{
+              left: ball.x - BALL_SIZE / 2,
+              top: top + HOPPER_TOP + ball.y - BALL_SIZE / 2,
+            }}
             ref={pile.register(ball.id)}
             onPress={pressPiece(ball.id)}
           />
@@ -69,24 +75,24 @@ const PlaygroundScreen: React.FunctionComponent<PlaygroundScreenProps> = ({
             key={peg.id}
             left={peg.x - PEG_SIZE / 2}
             top={top + PEGS_TOP + peg.y - PEG_SIZE / 2}
-            ref={pile.register(peg.id, { type: "PINNED", spots: [atCentre] })}
+            ref={pile.register(peg.id, { mount: PEG })}
             onPress={pressPiece(peg.id)}
           />
         ))}
-        {DIVIDERS.map((divider) => (
+        {BIN_WALLS.map((wall) => (
           <BoardWall
-            key={divider.id}
-            left={divider.x - DIVIDER_WIDTH / 2}
-            ref={pile.register(divider.id, WALL)}
-            onPress={pressPiece(divider.id)}
+            key={wall.id}
+            left={wall.x - WALL_WIDTH / 2}
+            ref={pile.register(wall.id, { mount: WALL })}
+            onPress={pressPiece(wall.id)}
           />
         ))}
         {RAILS.map((rail) => (
           <BoardWall
             key={rail.id}
-            left={rail.x - DIVIDER_WIDTH / 2}
+            left={rail.x - WALL_WIDTH / 2}
             top={top + PEGS_TOP - RAILS_RISE}
-            ref={pile.register(rail.id, WALL)}
+            ref={pile.register(rail.id, { mount: WALL })}
             onPress={pressPiece(rail.id)}
           />
         ))}
@@ -95,4 +101,4 @@ const PlaygroundScreen: React.FunctionComponent<PlaygroundScreenProps> = ({
   );
 };
 
-export default PlaygroundScreen;
+export default BoardScreen;

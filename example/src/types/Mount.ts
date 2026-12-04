@@ -5,10 +5,13 @@ export type Size = { width: number; height: number };
 export type Spot = (size: Size) => { x: number; y: number };
 
 /**
- * How a view is held when its screen falls: not at all, by pins it always hangs from, or by screws it hangs from only
- * once the screws are loosened. One pin lets a view swing; two hold it still.
+ * How a view is held when its screen falls: not at all, by pins it always hangs from, by screws it hangs from only
+ * once the screws are loosened, by a link to another piece, at a spot of its own, like the next link of a chain, or in
+ * the sling, until a finger pulls it back and lets go. One pin lets a view swing; two hold it still.
  */
 export type Mount =
   | { type: "FREE" }
   | { type: "PINNED"; spots: Spot[] }
-  | { type: "SCREWED"; spots: Spot[] };
+  | { type: "SCREWED"; spots: Spot[] }
+  | { type: "LINKED"; to: string; spot: Spot }
+  | { type: "SLUNG" };

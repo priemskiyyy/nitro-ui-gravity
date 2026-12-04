@@ -19,7 +19,10 @@ import type { Screen } from "types/Screen";
 const App: React.FunctionComponent = () => {
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>("HOME");
-  const pile = usePile({ shouldToss: SCREENS[screen].shouldToss });
+  const pile = usePile({
+    shouldToss: SCREENS[screen].shouldToss,
+    shouldSteady: SCREENS[screen].shouldSteady,
+  });
   const root = useRef<ViewRef>(null);
 
   // From the middle of the floor, where the pile lies, so everything flies up.
