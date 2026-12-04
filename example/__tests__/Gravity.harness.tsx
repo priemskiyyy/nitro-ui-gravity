@@ -675,6 +675,201 @@ describe("Fall.unpin", () => {
   });
 });
 
+describe("Fall.join", () => {
+  // A bar pinned 10 points in from its left end, and a box joined to it 10 points in from the bar's right end, where
+  // the two overlap.
+  const renderChain = async () => {
+    const scene = await renderShapes([
+      { left: 20, top: 100, width: 200, height: 20 },
+      { left: 200, top: 110, width: 40, height: 40 },
+    ]);
+    const [bar, box] = [only(scene.views, 0), only(scene.views, 1)];
+    return { scene, bar, box, start: bar.getFrameInWindow() };
+  };
+
+  it("hangs a view below another it's joined to", async () => {
+    const { bar, box, start } = await renderChain();
+    const fall = Gravity.drop([bar, box]);
+
+    fall.pin(bar, 10, 10);
+    fall.join(box, bar, 10, 0);
+
+    // The bar hangs from its pin, so the joint is 180 points below it, and the box's centre is 22 points straight
+    // below the joint, as far as it was from the joint to begin with.
+    await waitFor(
+      () => {
+        const centre = centreOf(box);
+        expect(Math.abs(centre.x - (start.x + 10))).toBeLessThan(3);
+        expect(
+          Math.abs(centre.y - (start.y + 10 + 180 + Math.sqrt(500)))
+        ).toBeLessThan(3);
+      },
+      { timeout: 10_000 }
+    );
+    await fall.restore();
+  });
+
+  it("lets go once either view is unpinned", async () => {
+    const { scene, bar, box } = await renderChain();
+    const fall = Gravity.drop([bar, box]);
+    fall.pin(bar, 10, 10);
+    fall.join(box, bar, 10, 0);
+    await pause(500);
+
+    fall.unpin(box);
+
+    await waitFor(
+      () => {
+        expect(centreOf(box).y).toBeGreaterThan(bottomOf(scene.screen) - 40);
+      },
+      { timeout: 5000 }
+    );
+    await fall.restore();
+  });
+
+  it("refuses a view that isn't falling here", async () => {
+    const { bar, box } = await renderChain();
+    const fall = Gravity.drop([bar]);
+
+    expect(() => {
+      fall.join(box, bar, 0, 0);
+    }).toThrow(/falling here/);
+    expect(() => {
+      fall.join(bar, box, 0, 0);
+    }).toThrow(/falling here/);
+    await fall.restore();
+  });
+
+  it("refuses to join a view to itself", async () => {
+    const { bar } = await renderChain();
+    const fall = Gravity.drop([bar]);
+
+    expect(() => {
+      fall.join(bar, bar, 0, 0);
+    }).toThrow(/itself/);
+    await fall.restore();
+  });
+
+  it("refuses a point that isn't finite", async () => {
+    const { bar, box } = await renderChain();
+    const fall = Gravity.drop([bar, box]);
+
+    expect(() => {
+      fall.join(box, bar, Number.NaN, 0);
+    }).toThrow(/finite point/);
+    expect(() => {
+      fall.join(box, bar, 0, Number.POSITIVE_INFINITY);
+    }).toThrow(/finite point/);
+    await fall.restore();
+  });
+});
+
+describe("Fall.setDensity", () => {
+  // A seesaw pinned through its middle, with a box near the pivot on its right and another far out on its left. As
+  // dense as each other, the far one would tip it.
+  it("lets a dense view outweigh a light one further out", async () => {
+    const scene = await renderShapes([
+      { left: 50, top: 400, width: 300, height: 20 },
+      { left: 230, top: 360, width: 40, height: 40 },
+      { left: 70, top: 360, width: 40, height: 40 },
+    ]);
+    const seesaw = only(scene.views, 0);
+    const near = only(scene.views, 1);
+    const far = only(scene.views, 2);
+    const fall = Gravity.drop([seesaw, near, far]);
+    fall.pin(seesaw, 150, 10);
+    const nearStart = centreOf(near).y;
+    const farStart = centreOf(far).y;
+
+    fall.setDensity(near, 10);
+    await pause(1000);
+
+    expect(centreOf(near).y - nearStart).toBeGreaterThan(
+      centreOf(far).y - farStart
+    );
+    await fall.restore();
+  });
+
+  it("refuses a density that isn't finite and more than 0", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+
+    for (const density of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => {
+        fall.setDensity(box, density);
+      }).toThrow(/density/);
+    }
+    await fall.restore();
+  });
+
+  it("refuses a view that isn't falling here", async () => {
+    const scene = await renderBoxes(2);
+    const fall = Gravity.drop([firstBox(scene)]);
+
+    expect(() => {
+      fall.setDensity(only(scene.boxes, 1), 2);
+    }).toThrow(/falling here/);
+    await fall.restore();
+  });
+});
+
+describe("Fall.steady", () => {
+  // A wide bar's frame in the window is the box around it, which grows taller as the bar turns.
+  it("lets views fall without turning", async () => {
+    const scene = await renderShapes([
+      { left: 20, top: 100, width: 200, height: 20 },
+    ]);
+    const bar = only(scene.views, 0);
+    const fall = Gravity.drop([bar]);
+
+    fall.steady();
+    await pause(300);
+
+    expect(bar.getFrameInWindow().height).toBeLessThan(20.5);
+    await fall.restore();
+  });
+});
+
+describe("Fall.sling", () => {
+  it("holds a view where it sat, while the rest fall", async () => {
+    const scene = await renderBoxes(2);
+    const [falling, slung] = [firstBox(scene), only(scene.boxes, 1)];
+    const start = centreOf(slung);
+    const fall = Gravity.drop([falling, slung]);
+
+    fall.sling(slung);
+    await waitUntilLanded(scene, falling);
+
+    const centre = centreOf(slung);
+    expect(Math.abs(centre.x - start.x)).toBeLessThan(1);
+    expect(Math.abs(centre.y - start.y)).toBeLessThan(1);
+    await fall.restore();
+  });
+
+  it("lets a view fall out once it's unpinned", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+    fall.sling(box);
+
+    fall.unpin(box);
+
+    await waitUntilLanded(scene, box);
+    await fall.restore();
+  });
+
+  it("refuses a view that isn't falling here", async () => {
+    const scene = await renderBoxes(2);
+    const fall = Gravity.drop([firstBox(scene)]);
+
+    expect(() => {
+      fall.sling(only(scene.boxes, 1));
+    }).toThrow(/falling here/);
+    await fall.restore();
+  });
+});
+
 describe("Fall.rewind", () => {
   // Thrown along the floor after it lands, the box rewinds back along the floor to where it landed, and only then up
   // to where it started. Flying straight home, it would never touch the floor again, and played forwards, it would be

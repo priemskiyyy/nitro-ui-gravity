@@ -1,6 +1,6 @@
 # nitro-ui-gravity
 
-Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its views drop under real physics from [Rapier](https://rapier.rs), the Rust physics engine, and pile up at the bottom. Tilt the phone and the pile slides; shake it and the views rattle about like things in a box. Round views roll and pills rock, pinned views swing from their pins, and a fall rewinds home the way it came. Grab one and throw it, hold a finger on empty space to open a black hole that swirls everything in, and hear and feel every landing.
+Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its views drop under real physics from [Rapier](https://rapier.rs), the Rust physics engine, and pile up at the bottom. Tilt the phone and the pile slides; shake it and the views rattle about like things in a box. Round views roll and pills rock, pinned views swing from their pins, joined views hang from each other like the links of a chain, and a fall rewinds home the way it came. Grab one and throw it, pull one back in a sling and let it fly, hold a finger on empty space to open a black hole that swirls everything in, and hear and feel every landing.
 
 > [!WARNING]
 > An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS only, and NitroUI itself is in alpha.
@@ -21,6 +21,10 @@ fall.blast(x, y); // everything flies away from a point in the window
 fall.pin(shelf, 12, 20); // hangs from a point of its own, like a screw through it
 fall.pin(shelf, 300, 20); // a second pin holds it still
 fall.unpin(shelf); // every pin comes out, and it drops
+fall.join(lamp, shelf, 20, 0); // hangs from another falling view, like the next link of a chain
+fall.setDensity(anvil, 10); // ten times as heavy for its size: it shoves the others aside
+fall.steady(); // no spin to start with, so a stack laid out to stand stands
+fall.sling(stone); // held where it is until a finger pulls it back and lets go
 fall.setGravityScale(0.17); // the Moon's; 0 floats
 fall.setBounciness(0.9); // from 0 to 1
 fall.setTimeScale(0.25); // slow motion
@@ -45,7 +49,7 @@ The views stay real views while they fall. Physics moves them through their tran
 - **How long.** A fall keeps itself alive until it's restored, even if JavaScript lets go of it, so views are never left lying where they fell. Restoring again waits for the same flight back.
 - **Layout while falling.** Layout can still move a view's place while it falls: the view stays where physics put it, and flies back to its new place. Don't change a falling view's scale, rotation or translation styles, though: restoring puts back the transform the view had when it was dropped.
 - **Shapes.** A view falls as its rectangle with its corners rounded by its `cornerRadius`, so a round view is a ball and a pill-shaped one a capsule. A view rounded on only some corners still falls rounded on all four.
-- **Fingers.** A finger that drags a falling view holds it by that point, and throws it when it lets go. A finger held still for a moment on empty space opens a black hole under it, which follows it and closes when it lifts. Taps, and touches on anything that takes touches of its own, like a button, reach the screen as they always did.
+- **Fingers.** A finger that drags a falling view holds it by that point, and throws it when it lets go. A view in the sling flies the other way instead, unless it's let go within 20 points of where it sat, when it goes back in. A finger held still for a moment on empty space opens a black hole under it, which follows it and closes when it lifts. Taps, and touches on anything that takes touches of its own, like a button, reach the screen as they always did.
 - **Sound.** Knocks mix with other apps' audio and follow the silent switch. If the app hasn't set its audio session's category, the first knock sets it to ambient; an app that chose one keeps it.
 - **Simulators** have no motion sensors and no Taptic Engine. Gravity stays straight down, shakes never come and landings aren't felt, which is why the demo has a button for everything.
 
@@ -61,6 +65,9 @@ The views stay real views while they fall. Physics moves them through their tran
 - **Shaking.** What pulls the views is gravity plus the phone's own acceleration, which is what loose things in a box feel, so a shake throws them about. A hand's tremble, under 0.1 g, goes unfelt, so a pile in a held phone can sleep, and the pull stops at 4 g, as a hard shake reads past 8.
 - **Rounded bodies.** A body is a ball when a view's radius reaches half of both its sides, give or take half a point for layout's rounding, a capsule when it reaches half of one, a rounded rectangle when it's anything more than 0, and a plain box otherwise. Balls and capsules are their own shapes, which Rapier handles more cheaply than a rectangle with no flat sides left.
 - **Pins.** A pin is a revolute joint between the view and the walls, at the point given, so two of them leave a view no way to move. UIKit converts the point through the view's transform, so it's found wherever the view has fallen to. A motor that holds the spin at nothing, but softly, is the pin's friction: a view swings past hanging once and comes to rest in about two seconds.
+- **Joins.** A join is a pin between two views instead of between a view and the walls, at the point given on both, and the two stop colliding, so links of a chain can overlap without pushing each other apart. Rapier solves joints a step at a time, so a chain stretches a little under a heavy weight, and less when its links are heavy too: the demo's, eight times as dense as a view, stretch at most 2.3 points under a ball at 25.
+- **Density.** A view is as dense as the next until it's told otherwise, so a big one is heavier than a small one. Gravity, blasts, tosses and black holes move a heavy view as fast as a light one, as gravity moves a hammer and a feather in a vacuum, so density changes only what views do to each other.
+- **Slings.** The sling is a pin through the view's centre where it sat. A finger takes the pin out, and letting go sets the view moving at 12 metres a second for every metre between it and that spot, towards it and on past, or puts the pin back if it's within 20 points. The band is a shape layer just behind the view, among the views around it, redrawn each frame until the view is thrown.
 - **Rewinding.** Every frame drawn while something moves keeps its poses, for the last 20 seconds of motion: about a megabyte for 40 views at 120 Hz. A rewind plays them backwards three times as fast, eased in and out, in half a second to a second and a half, and skips the time the pile lay still. Then the views settle into their places, which layout may have moved.
 - **Holding.** A held view hangs from a critically damped spring at the point the finger took it, so it follows without wobbling, and one held by a corner hangs turned.
 - **Blasts and tosses.** A blast sets every view moving away from its point: 14 metres a second near it, half that 2.5 metres away. A toss throws each view up at between 3 and 6 metres a second, its speed spread by the golden ratio like its spin, so neighbours fly apart and tumble into each other.

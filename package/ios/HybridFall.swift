@@ -22,6 +22,8 @@ final class HybridFall: HybridFallSpec {
   private var playback: FrameClock?
   private var grabGesture: GrabGesture?
   private var blackHoleGesture: BlackHoleGesture?
+  /// The band drawn to the view in the sling, until the sling throws it or lets it fall.
+  private var slingBand: SlingBand?
   private let haptics = ImpactHaptics()
   /// How fast time passes in the world, as a share of real time.
   private var timeScale: Float = 1
@@ -114,6 +116,52 @@ final class HybridFall: HybridFallSpec {
     wake()
   }
 
+  func join(view: any HybridViewSpec, other: any HybridViewSpec, x: Double, y: Double) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard x.isFinite, y.isFinite else {
+      throw RuntimeError("A joint needs a finite point.")
+    }
+    let first = try index(of: view)
+    let second = try index(of: other)
+    guard first != second else {
+      throw RuntimeError("A view can't be joined to itself.")
+    }
+    guard let window else {
+      return
+    }
+    // The point is on the first view, found wherever it has fallen to, as a pin's is.
+    world.join(viewAt: first, toViewAt: second, at: views[first].view.convert(CGPoint(x: x, y: y), to: window))
+    wake()
+  }
+
+  func steady() throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    world.steady()
+  }
+
+  func sling(view: any HybridViewSpec) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    let index = try index(of: view)
+    let slung = views[index].view
+    // A view on screen is always in another, if only the window.
+    guard let container = slung.superview else {
+      return
+    }
+    world.sling(viewAt: index)
+    slingBand?.remove()
+    slingBand = SlingBand(behind: slung, in: container)
+    wake()
+  }
+
+  // Nothing moves until something hits the view, so a resting pile sleeps on.
+  func setDensity(view: any HybridViewSpec, density: Double) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard density.isFinite, density > 0 else {
+      throw RuntimeError("A density must be a finite number more than 0.")
+    }
+    world.setDensity(density, ofViewAt: try index(of: view))
+  }
+
   func setTimeScale(scale: Double) throws {
     dispatchPrecondition(condition: .onQueue(.main))
     guard scale > 0, scale <= 1 else {
@@ -194,7 +242,7 @@ final class HybridFall: HybridFallSpec {
   private func index(of view: any HybridViewSpec) throws -> Int {
     let view: UIView = view.view
     guard let index = views.firstIndex(where: { $0.view === view }) else {
-      throw RuntimeError("Only a view falling here can be pinned or unpinned.")
+      throw RuntimeError("Only a view falling here can be pinned, joined, weighed or slung.")
     }
     return index
   }
@@ -209,6 +257,8 @@ final class HybridFall: HybridFallSpec {
     grabGesture = nil
     blackHoleGesture?.remove()
     blackHoleGesture = nil
+    slingBand?.remove()
+    slingBand = nil
     updateSoundUse()
     return promise
   }
@@ -291,6 +341,21 @@ final class HybridFall: HybridFallSpec {
     for (view, pose) in zip(views, poses) {
       view.move(to: pose)
     }
+    stretchBand()
+  }
+
+  /// Stretches the sling's band to the view in it, wherever the view has gone, or takes the band away once the sling
+  /// has thrown the view or let it fall.
+  private func stretchBand() {
+    guard let slingBand else {
+      return
+    }
+    guard world.isSlingLoaded else {
+      slingBand.remove()
+      self.slingBand = nil
+      return
+    }
+    slingBand.stretch()
   }
 
   /// Taps the phone and knocks for a hard impact, lower for a bigger view.

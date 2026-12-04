@@ -50,11 +50,49 @@ export declare class Fall extends HybridObject {
   pin(view: View, x: number, y: number): void;
 
   /**
-   * Takes every pin out of a view, which falls again. A view without a pin stays as it is.
+   * Takes every pin out of a view, and every joint between it and another view, so it falls free. A view without
+   * either stays as it is.
    *
    * @throws If the view isn't falling here.
    */
   unpin(view: View): void;
+
+  /**
+   * Joins two falling views where a point of the first is now, like a hinge: each swings round it with the other, as
+   * links of a chain do, until `unpin` on either. The two no longer collide, so the point can be where they overlap.
+   * The point is in the first view's own points, from its top-left corner, as a pin's is. Joined at two points, the
+   * views hold together as one.
+   *
+   * @throws If either view isn't falling here, they're the same view, or the point isn't finite.
+   */
+  join(view: View, other: View, x: number, y: number): void;
+
+  /**
+   * Sets how heavy a view is for its size, as a share of the usual, where every view starts: at 10 it shoves the
+   * others aside, like a wrecking ball, and at 0.1 anything knocks it away. It changes what a view does to the others
+   * and they to it, but not how fast it falls.
+   *
+   * @throws If the view isn't falling here, or the density isn't finite and more than 0.
+   */
+  setDensity(view: View, density: number): void;
+
+  /**
+   * Stops every view where it is, without speed or spin. Every view starts a fall with a little spin of its own, so a
+   * pile doesn't fall as one block, but a stack laid out to stand, like a tower of blocks, should stand still until
+   * something knocks it.
+   */
+  steady(): void;
+
+  /**
+   * Puts a view in a sling where it is now: it stays there, held by its centre, until a finger pulls it back and lets
+   * go, and then it flies off the other way, faster the further it was pulled. Let go close to where it sat, it goes
+   * back into the sling. While it's in the sling, a band is drawn just behind it, to its centre from either side of
+   * it, just past its edges, where a slingshot's forks would be. There's one sling, so a view in it already falls out,
+   * and `unpin` takes a view out of it.
+   *
+   * @throws If the view isn't falling here.
+   */
+  sling(view: View): void;
 
   /**
    * Sets how strongly gravity pulls, as a share of its usual strength: 0 lets the views float, 0.17 is the Moon's,

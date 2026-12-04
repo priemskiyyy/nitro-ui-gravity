@@ -213,8 +213,8 @@ pub unsafe extern "C" fn gravity_world_pin(world: *mut GravityWorld, index: usiz
     world.pin(index, Vector::new(x, y));
 }
 
-/// Takes every pin out of the view at `index`, which falls again. A view without a pin stays as it is. An index past
-/// the last view aborts the process.
+/// Takes every pin out of the view at `index`, and every joint between it and another view, so it falls free. A view
+/// without either stays as it is. An index past the last view aborts the process.
 ///
 /// # Safety
 ///
@@ -224,6 +224,73 @@ pub unsafe extern "C" fn gravity_world_unpin(world: *mut GravityWorld, index: us
     // SAFETY: the caller promises a live world that only this call uses.
     let GravityWorld(world) = unsafe { &mut *world };
     world.unpin(index);
+}
+
+/// Joins the views at `first` and `second` where the point `(x, y)`, in points, is now, like a hinge: each swings
+/// round it with the other, as links of a chain do, and the two no longer collide. Joined at two points, they hold
+/// together as one. `gravity_world_unpin` on either takes the joint out. An index past the last view, the same view
+/// twice, or a point that isn't finite aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_join(world: *mut GravityWorld, first: usize, second: usize, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.join(first, second, Vector::new(x, y));
+}
+
+/// Sets how heavy the view at `index` is for its size, as a share of the usual: every view starts at 1. An index past
+/// the last view, or a density that isn't finite and more than 0, aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_set_density(world: *mut GravityWorld, index: usize, density: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.set_density(index, density);
+}
+
+/// Stops every view where it is, without speed or spin, so a stack laid out to stand stands until something knocks
+/// it.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_steady(world: *mut GravityWorld) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.steady();
+}
+
+/// Puts the view at `index` in a sling where it is now: it stays there until a finger pulls it back and lets go, and
+/// then it flies off the other way. A view in the sling already falls out of it. An index past the last view aborts
+/// the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_sling(world: *mut GravityWorld, index: usize) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.sling(index);
+}
+
+/// Whether a view is in the sling, waiting to be thrown.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing may change it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_is_sling_loaded(world: *const GravityWorld) -> bool {
+    // SAFETY: the caller promises a live world that nothing changes during the call.
+    let GravityWorld(world) = unsafe { &*world };
+    world.is_sling_loaded()
 }
 
 /// Sets how fast time passes in the world, as a share of real time: 0.25 is a quarter speed, and 1 real time. A

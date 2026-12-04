@@ -91,8 +91,28 @@ void gravity_world_stop_attracting(GravityWorld *_Nonnull world);
 /// A view pinned already gets another pin, and pinned at two points, it holds still.
 void gravity_world_pin(GravityWorld *_Nonnull world, size_t index, float x, float y);
 
-/// Takes every pin out of the view at `index`, which falls again. A view without a pin stays as it is.
+/// Takes every pin out of the view at `index`, and every joint between it and another view, so it falls free. A view
+/// without either stays as it is.
 void gravity_world_unpin(GravityWorld *_Nonnull world, size_t index);
+
+/// Joins the views at `first` and `second` where the point (x, y), in points, is now, like a hinge: each swings round
+/// it with the other, and the two no longer collide. Joined at two points, they hold together as one. The views must
+/// differ.
+void gravity_world_join(GravityWorld *_Nonnull world, size_t first, size_t second, float x, float y);
+
+/// Stops every view where it is, without speed or spin, so a stack laid out to stand stands until something knocks it.
+void gravity_world_steady(GravityWorld *_Nonnull world);
+
+/// Puts the view at `index` in the sling where it is now: it stays there until a finger pulls it back and lets go, and
+/// then it flies off the other way, faster the further it was pulled. A view in the sling already falls out of it.
+void gravity_world_sling(GravityWorld *_Nonnull world, size_t index);
+
+/// Whether a view is in the sling, waiting to be thrown.
+bool gravity_world_is_sling_loaded(const GravityWorld *_Nonnull world);
+
+/// Sets how heavy the view at `index` is for its size, as a share of the usual: every view starts at 1. The density
+/// must be finite and more than 0.
+void gravity_world_set_density(GravityWorld *_Nonnull world, size_t index, float density);
 
 /// Sets how fast time passes in the world, as a share of real time, more than 0 and at most 1, or the process aborts.
 void gravity_world_set_time_scale(GravityWorld *_Nonnull world, float scale);

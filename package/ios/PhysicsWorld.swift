@@ -87,9 +87,34 @@ final class PhysicsWorld {
     gravity_world_pin(world, index, Float(point.x), Float(point.y))
   }
 
-  /// Takes the pin out of the view at `index`, if it has one.
+  /// Takes every pin out of the view at `index`, and every joint between it and another view.
   func unpin(viewAt index: Int) {
     gravity_world_unpin(world, index)
+  }
+
+  /// Joins the views at `first` and `second`, which must differ, where `point`, in the window's points, is now.
+  func join(viewAt first: Int, toViewAt second: Int, at point: CGPoint) {
+    gravity_world_join(world, first, second, Float(point.x), Float(point.y))
+  }
+
+  /// Stops every view where it is, without speed or spin.
+  func steady() {
+    gravity_world_steady(world)
+  }
+
+  /// Puts the view at `index` in the sling where it is now, and lets the one in it already fall out.
+  func sling(viewAt index: Int) {
+    gravity_world_sling(world, index)
+  }
+
+  /// Whether a view is in the sling, waiting to be thrown.
+  var isSlingLoaded: Bool {
+    gravity_world_is_sling_loaded(world)
+  }
+
+  /// Sets how heavy the view at `index` is for its size, as a share of the usual, finite and more than 0.
+  func setDensity(_ density: Double, ofViewAt index: Int) {
+    gravity_world_set_density(world, index, Float(density))
   }
 
   /// Sets how fast time passes in the world, as a share of real time, more than 0 and at most 1.
