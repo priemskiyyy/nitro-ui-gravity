@@ -1,0 +1,8 @@
+target/
+.nitro/
+nitrogen/
+Frameworks/
+example/ios/
+example/.agents/
+example/.agent-device*/
+pnpm-lock.yaml
