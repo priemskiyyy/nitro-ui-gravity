@@ -6,8 +6,11 @@ import type { View } from "nitro-ui-renderer/hybrids";
  *
  * What pulls them is the phone's gravity plus the phone's own motion, so tilting the phone slides the pile around,
  * and shaking it throws the views about like things in a box. A finger can grab a falling view, drag it and throw
- * it, and a finger held still on empty space opens a black hole that every view swirls into until it lifts. The
- * phone taps back when views land hard.
+ * it, and a finger held still on empty space opens a black hole that every view swirls into until it lifts. A view
+ * can hang from a pin, like a shelf from one screw. The phone taps back when views land hard.
+ *
+ * Each view falls with its own shape: its rectangle with its corners rounded as much as the view's are. A round view
+ * rolls like a ball, and a pill-shaped one rocks and rolls on its ends.
  *
  * A fall keeps itself alive until it's restored, so its views are never left lying where they fell.
  */
@@ -34,6 +37,24 @@ export declare class Fall extends HybridObject {
    * into each other on the way down. Right after `Gravity.drop`, it makes the screen burst before it falls.
    */
   toss(): void;
+
+  /**
+   * Pins a view where a point of it is now, as a screw through it there would: the view swings round the pin and
+   * hangs from it, still knocked about by everything else, until `unpin`. The point is in the view's own points,
+   * from its top-left corner, so 0, 0 is that corner wherever the view has fallen. A view pinned through its centre
+   * stays where it is, turning only when something hits it. Pinning a pinned view adds another pin, and a view
+   * pinned at two points holds still, like a shelf on two screws.
+   *
+   * @throws If the view isn't falling here, or the point isn't finite.
+   */
+  pin(view: View, x: number, y: number): void;
+
+  /**
+   * Takes every pin out of a view, which falls again. A view without a pin stays as it is.
+   *
+   * @throws If the view isn't falling here.
+   */
+  unpin(view: View): void;
 
   /**
    * Sets how strongly gravity pulls, as a share of its usual strength: 0 lets the views float, 0.17 is the Moon's,
@@ -78,6 +99,14 @@ export declare class Fall extends HybridObject {
    * and its views can be dropped again. Restoring a fall that's already back or on its way does nothing more.
    */
   restore(): Promise<void>;
+
+  /**
+   * Puts the views back as `restore` does, but the way they came: the fall plays backwards, like a tape rewinding,
+   * sped up to last at most a second and a half, and then the views settle into place. A fall remembers its last 20
+   * seconds of motion, so a view that moved for longer rewinds that far and flies home from there. Resolves, as
+   * `restore` does, once the views are home, and rewinding or restoring again returns the same promise.
+   */
+  rewind(): Promise<void>;
 }
 
 export * from "#nitro/Fall";

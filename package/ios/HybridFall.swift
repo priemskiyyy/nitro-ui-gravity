@@ -5,13 +5,21 @@ internal import QuartzCore
 internal import UIKit
 
 /// Views falling under physics: a world with a body for each, stepped once a display frame, until they're restored.
+/// Every frame drawn while something moves is kept, so the fall can be rewound.
 final class HybridFall: HybridFallSpec {
+  /// How long views take to fly home when the fall is restored, and to settle into place after a rewind, in seconds.
+  private static let restoreDuration = 0.7
+  private static let settleDuration = 0.3
+
   private weak var window: UIWindow?
   private var views: [FallingView]
   private let world: PhysicsWorld
   /// Where each view has gone, written by the world every frame into the same storage.
   private var poses: [GravityPose]
   private var clock: FrameClock?
+  private let history = PoseHistory()
+  /// The clock that plays a rewind, while one plays.
+  private var playback: FrameClock?
   private var grabGesture: GrabGesture?
   private var blackHoleGesture: BlackHoleGesture?
   private let haptics = ImpactHaptics()
@@ -26,10 +34,11 @@ final class HybridFall: HybridFallSpec {
   /// The promise of the views' way back, once it has begun. Restoring again returns it.
   private var restoration: (any Promise<Void>)?
 
-  init(views: [UIView], in window: UIWindow) throws {
+  init(views: [any HybridViewSpec], in window: UIWindow) throws {
     self.window = window
-    self.views = views.map(FallingView.init)
-    world = PhysicsWorld(size: window.bounds.size, frames: views.map { $0.convert($0.bounds, to: window) })
+    let falling = views.map(FallingView.init)
+    self.views = falling
+    world = PhysicsWorld(size: window.bounds.size, frames: falling.map { $0.frame(in: window) })
     poses = Array(repeating: GravityPose(), count: views.count)
     try super.init()
     for view in self.views {
@@ -59,8 +68,8 @@ final class HybridFall: HybridFallSpec {
     guard window === self.window else {
       throw RuntimeError("Views can join only a fall in their own window.")
     }
-    world.add(frames: added.map { $0.convert($0.bounds, to: window) })
-    let falling = added.map(FallingView.init)
+    let falling = views.map(FallingView.init)
+    world.add(frames: falling.map { $0.frame(in: window) })
     for view in falling {
       view.lift()
     }
@@ -82,6 +91,26 @@ final class HybridFall: HybridFallSpec {
   func toss() throws {
     dispatchPrecondition(condition: .onQueue(.main))
     world.toss()
+    wake()
+  }
+
+  func pin(view: any HybridViewSpec, x: Double, y: Double) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard x.isFinite, y.isFinite else {
+      throw RuntimeError("A pin needs a finite point.")
+    }
+    let index = try index(of: view)
+    guard let window else {
+      return
+    }
+    // UIKit converts through the view's transform, so the point is found wherever the view has fallen to.
+    world.pin(viewAt: index, at: views[index].view.convert(CGPoint(x: x, y: y), to: window))
+    wake()
+  }
+
+  func unpin(view: any HybridViewSpec) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    world.unpin(viewAt: try index(of: view))
     wake()
   }
 
@@ -131,6 +160,47 @@ final class HybridFall: HybridFallSpec {
     if let restoration {
       return restoration
     }
+    let promise = stopFalling()
+    flyHome(in: Self.restoreDuration, then: promise)
+    return promise
+  }
+
+  func rewind() throws -> any Promise<Void> {
+    dispatchPrecondition(condition: .onQueue(.main))
+    if let restoration {
+      return restoration
+    }
+    let promise = stopFalling()
+    guard !history.isEmpty else {
+      flyHome(in: Self.restoreDuration, then: promise)
+      return promise
+    }
+    let rewind = Rewind(history)
+    let playback = FrameClock { [weak self] seconds in
+      self?.play(rewind, by: seconds, then: promise)
+    }
+    playback.start()
+    self.playback = playback
+    return promise
+  }
+
+  /// The world's own memory, which JavaScript can't see: roughly what Rapier keeps for each body, and the frames
+  /// kept for a rewind.
+  var memorySize: Int {
+    views.count * PhysicsWorld.approximateBytesPerBody + history.memorySize
+  }
+
+  /// The index of `view` among the views falling here.
+  private func index(of view: any HybridViewSpec) throws -> Int {
+    let view: UIView = view.view
+    guard let index = views.firstIndex(where: { $0.view === view }) else {
+      throw RuntimeError("Only a view falling here can be pinned or unpinned.")
+    }
+    return index
+  }
+
+  /// Stops the world and everything that acts on it, and returns the promise of the views' way back.
+  private func stopFalling() -> Promise_void {
     let promise = Promise_void.pending()
     restoration = promise
     clock?.stop()
@@ -140,8 +210,27 @@ final class HybridFall: HybridFallSpec {
     blackHoleGesture?.remove()
     blackHoleGesture = nil
     updateSoundUse()
+    return promise
+  }
+
+  /// Draws the next frame of `rewind`, and once it has played to the start, settles the views into place.
+  private func play(_ rewind: Rewind, by seconds: CFTimeInterval, then promise: Promise_void) {
+    let poses = rewind.advance(by: seconds)
+    for (index, view) in views.enumerated() {
+      view.move(to: index < poses.count ? poses[index] : GravityPose())
+    }
+    guard rewind.isFinished else {
+      return
+    }
+    playback?.stop()
+    playback = nil
+    flyHome(in: Self.settleDuration, then: promise)
+  }
+
+  /// Animates every view back to its place, from wherever it is, then resolves `promise`.
+  private func flyHome(in duration: TimeInterval, then promise: Promise_void) {
     UIView.animate(
-      withDuration: 0.7,
+      withDuration: duration,
       delay: 0,
       usingSpringWithDamping: 0.72,
       initialSpringVelocity: 0,
@@ -158,12 +247,6 @@ final class HybridFall: HybridFallSpec {
       ActiveFalls.remove(self)
       promise.resolve()
     }
-    return promise
-  }
-
-  /// The world's own memory, which JavaScript can't see: roughly what Rapier keeps for each body.
-  var memorySize: Int {
-    views.count * PhysicsWorld.approximateBytesPerBody
   }
 
   /// Keeps the shared sound engine running while this fall has its sound on and isn't being restored.
@@ -204,6 +287,7 @@ final class HybridFall: HybridFallSpec {
     }
     feel(world.impact)
     world.writePoses(into: &poses)
+    history.record(poses, after: seconds)
     for (view, pose) in zip(views, poses) {
       view.move(to: pose)
     }

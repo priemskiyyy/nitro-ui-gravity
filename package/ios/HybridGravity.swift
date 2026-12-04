@@ -6,8 +6,7 @@ internal import UIKit
 final class HybridGravity: HybridGravitySpec {
   static func drop(views: [any HybridViewSpec]) throws -> any HybridFallSpec {
     dispatchPrecondition(condition: .onQueue(.main))
-    let views: [UIView] = views.map { $0.view }
-    let window = try windowForDropping(views)
+    let window = try windowForDropping(views.map { $0.view })
     return try HybridFall(views: views, in: window)
   }
 
