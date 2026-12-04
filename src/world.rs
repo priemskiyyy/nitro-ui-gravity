@@ -3,6 +3,10 @@
 //! Callers speak in points, with y pointing down as on the screen. Rapier is tuned for objects measured in
 //! metres, so the world converts at its edges and works in metres inside. Keeping y down inside too means
 //! Rapier's angles turn the same way as UIKit's: a positive angle is clockwise on the screen.
+//!
+//! What pulls the views is the phone's gravity, scaled, plus the phone's own motion: shaking the phone throws the
+//! views about as it would throw things in a box. A finger can hold one view at a time, by a spring between the
+//! finger and the point it touched.
 
 use rapier2d::prelude::*;
 
@@ -21,9 +25,17 @@ const STEP: f32 = 1.0 / 120.0;
 /// instead of taking ever more steps to catch up, which would make the next frame long too.
 const MAX_ADVANCE: f32 = 4.0 * STEP;
 
-/// How much the direction of gravity must change, in units of full gravity, before resting views wake up. The
-/// phone's sensor jitters even on a table, and waking a pile for every jitter would keep it simulating forever.
+/// How much the pull must change, in units of full gravity, before resting views wake up. The phone's sensor
+/// jitters even on a table, and waking a pile for every jitter would keep it simulating forever.
 const WAKE_THRESHOLD: f32 = 0.02;
+
+/// How much of the phone's own motion goes unfelt, in units of gravity. A hand holding the phone trembles by a few
+/// hundredths of a g, which would keep a resting pile awake for as long as it's held.
+const TREMOR: f32 = 0.1;
+
+/// The strongest pull, in units of full gravity. A hard shake reads past 8 g, which would fling views faster than
+/// anyone could follow them.
+const MAX_PULL: f32 = 4.0;
 
 /// How thick the walls are, in metres. A view would need to cover this in one step to pass through.
 const WALL_THICKNESS: f32 = 10.0;
@@ -36,9 +48,31 @@ const SPIN_RANGE: f32 = 1.5;
 /// so neighbouring views get spins that differ, without randomness.
 const GOLDEN_RATIO_FRACTION: f32 = 0.618_034;
 
-/// How bouncy and how grippy views are: they bounce a little and slide only when tilted well past flat.
-const RESTITUTION: f32 = 0.3;
+/// How bouncy views are until told otherwise: they bounce a little. Bounciness is the share of its speed a view
+/// keeps when it bounces.
+const DEFAULT_BOUNCINESS: f32 = 0.25;
+
+/// How grippy views are: they slide only when tilted well past flat.
 const FRICTION: f32 = 0.6;
+
+/// How stiffly a held view follows the finger, as the angular frequency of the spring between them, in radians
+/// per second. A held view sags below the finger by gravity over its square: 5 points at 20.
+const GRAB_STIFFNESS: f32 = 20.0;
+
+/// How quickly a held view stops turning, so it hangs from the finger instead of swinging round it.
+const GRAB_ANGULAR_DAMPING: f32 = 6.0;
+
+/// The fastest a view moves, in metres per second: across the screen in about a quarter of a second. A fling can
+/// ask for more, but no one could see it.
+const MAX_SPEED: f32 = 30.0;
+
+/// The speed a blast gives a view at its centre, in metres per second, and how far away, in metres, it gives half.
+const BLAST_SPEED: f32 = 14.0;
+const BLAST_RADIUS: f32 = 2.5;
+
+/// The smallest change of speed in one step, in metres per second, that counts as an impact. A view resting on
+/// another changes speed by a few centimetres per second each step, as gravity and the contact take turns.
+const IMPACT_THRESHOLD: f32 = 1.0;
 
 /// A rectangle in points, with its origin at the top left. C sees it as `GravityFrame`.
 #[repr(C)]
@@ -75,10 +109,19 @@ pub enum Motion {
     Resting,
 }
 
-/// One view's body, and where its centre started, in metres.
+/// One view's body and collider, and where its centre started, in metres.
 struct Body {
     handle: RigidBodyHandle,
+    collider: ColliderHandle,
     start: Vector,
+}
+
+/// A view a finger holds: the point it touched, in the body's own coordinates, and where the finger is now, in
+/// metres.
+struct Grab {
+    body: RigidBodyHandle,
+    anchor: Vector,
+    finger: Vector,
 }
 
 /// The views of one fall, inside walls along the edges of the area they fall in.
@@ -87,8 +130,20 @@ pub struct World {
     bodies: Vec<Body>,
     /// Time the caller has advanced by that no step has simulated yet, always less than one step.
     unsimulated: f32,
-    /// The direction gravity pulls in, in units of full gravity, as last applied.
+    /// The direction of the phone's gravity, in units of full gravity.
     gravity: Vector,
+    /// How strongly gravity pulls, as a share of its usual strength.
+    gravity_scale: f32,
+    /// The pull the phone's own motion adds, in units of full gravity, with the hand's tremor taken out.
+    jolt: Vector,
+    /// The pull as last applied, in units of full gravity.
+    pull: Vector,
+    bounciness: f32,
+    grab: Option<Grab>,
+    /// Each body's velocity before a step. It's kept between steps, so measuring impacts allocates nothing.
+    velocities: Vec<Vector>,
+    /// The hardest impact since the last advance began, as a change of speed in one step, in metres per second.
+    impact: f32,
 }
 
 impl World {
@@ -107,16 +162,34 @@ impl World {
         physics.gravity = Vector::Y * GRAVITY;
         physics.integration_parameters.dt = STEP;
         add_walls(&mut physics, width / POINTS_PER_METRE, height / POINTS_PER_METRE);
-        let bodies = frames
-            .iter()
-            .zip(spins())
-            .map(|(frame, spin)| add_body(&mut physics, frame, spin))
-            .collect();
-        Self {
+        let mut world = Self {
             physics,
-            bodies,
+            bodies: Vec::with_capacity(frames.len()),
             unsimulated: 0.0,
             gravity: Vector::Y,
+            gravity_scale: 1.0,
+            jolt: Vector::ZERO,
+            pull: Vector::Y,
+            bounciness: DEFAULT_BOUNCINESS,
+            grab: None,
+            velocities: Vec::with_capacity(frames.len()),
+            impact: 0.0,
+        };
+        world.add(frames);
+        world
+    }
+
+    /// Adds a body for each of `frames`, falling from where it is.
+    ///
+    /// # Panics
+    ///
+    /// As [`World::new`] does, for a frame without a size or a place.
+    pub fn add(&mut self, frames: &[Rect]) {
+        // The spins carry on from the views already here, so a view added next to one doesn't spin like it.
+        let spins = spins().skip(self.bodies.len());
+        for (frame, spin) in frames.iter().zip(spins) {
+            let body = add_body(&mut self.physics, frame, spin, self.bounciness);
+            self.bodies.push(body);
         }
     }
 
@@ -124,12 +197,103 @@ impl World {
     /// down. A change smaller than the sensor's jitter changes nothing.
     pub fn set_gravity(&mut self, direction: Vector) {
         assert!(direction.is_finite(), "gravity must be finite");
-        if direction.distance(self.gravity) < WAKE_THRESHOLD {
-            return;
-        }
         self.gravity = direction;
-        self.physics.gravity = direction * GRAVITY;
-        self.physics.wake_up_all(true);
+        self.apply_pull();
+    }
+
+    /// Sets how strongly gravity pulls, as a share of its usual strength: 0 lets views float.
+    ///
+    /// # Panics
+    ///
+    /// If `scale` is negative or isn't finite.
+    pub fn set_gravity_scale(&mut self, scale: f32) {
+        assert!(
+            scale.is_finite() && scale >= 0.0,
+            "gravity's scale must be finite and not negative"
+        );
+        self.gravity_scale = scale;
+        self.apply_pull();
+    }
+
+    /// Sets the pull of the phone's own motion, in units of full gravity on the screen's axes. Moving the phone one
+    /// way throws the views the other, so the caller passes the phone's acceleration turned around.
+    pub fn set_jolt(&mut self, jolt: Vector) {
+        assert!(jolt.is_finite(), "a jolt must be finite");
+        let strength = jolt.length();
+        self.jolt = Vector::ZERO;
+        // Only what's past the tremor counts, so a jolt grows smoothly from nothing.
+        if strength > TREMOR {
+            self.jolt = jolt * ((strength - TREMOR) / strength);
+        }
+        self.apply_pull();
+    }
+
+    /// Sets the share of its speed a view keeps when it bounces, from 0 to 1, for the views here and those added
+    /// later.
+    ///
+    /// # Panics
+    ///
+    /// If `bounciness` isn't between 0 and 1.
+    pub fn set_bounciness(&mut self, bounciness: f32) {
+        assert!((0.0..=1.0).contains(&bounciness), "bounciness goes from 0 to 1");
+        self.bounciness = bounciness;
+        for body in &self.bodies {
+            self.physics.colliders[body.collider].set_restitution(bounciness);
+        }
+    }
+
+    /// Holds the view at `index` by the point `finger`, in points, and pulls it along as the finger moves. A view
+    /// held elsewhere is let go first.
+    ///
+    /// # Panics
+    ///
+    /// If there's no view at `index`, or `finger` isn't finite.
+    pub fn grab(&mut self, index: usize, finger: Vector) {
+        assert!(finger.is_finite(), "a finger must be somewhere");
+        self.release();
+        let handle = self.bodies[index].handle;
+        let finger = finger / POINTS_PER_METRE;
+        let body = &mut self.physics.bodies[handle];
+        let anchor = body.position().inverse_transform_point(finger);
+        body.set_angular_damping(GRAB_ANGULAR_DAMPING);
+        body.wake_up(true);
+        self.grab = Some(Grab {
+            body: handle,
+            anchor,
+            finger,
+        });
+    }
+
+    /// Moves the finger holding a view to `finger`, in points. Without a view held, it does nothing.
+    pub fn drag(&mut self, finger: Vector) {
+        assert!(finger.is_finite(), "a finger must be somewhere");
+        if let Some(grab) = &mut self.grab {
+            grab.finger = finger / POINTS_PER_METRE;
+        }
+    }
+
+    /// Lets go of the view held, which keeps the speed it had: a quick drag throws it.
+    pub fn release(&mut self) {
+        let Some(grab) = self.grab.take() else {
+            return;
+        };
+        self.physics.bodies[grab.body].set_angular_damping(0.0);
+    }
+
+    /// Pushes every view away from `point`, in points: those near it fast, and those [`BLAST_RADIUS`] away half as
+    /// fast.
+    pub fn blast(&mut self, point: Vector) {
+        assert!(point.is_finite(), "a blast must be somewhere");
+        let centre = point / POINTS_PER_METRE;
+        for body in &self.bodies {
+            let body = &mut self.physics.bodies[body.handle];
+            let away = body.center_of_mass() - centre;
+            // A view right on the blast has no way away from it, so it goes up.
+            let direction = away.try_normalize().unwrap_or(-Vector::Y);
+            let speed = BLAST_SPEED / (1.0 + (away.length() / BLAST_RADIUS).powi(2));
+            let impulse = direction * speed * body.mass();
+            body.apply_impulse(impulse, true);
+        }
     }
 
     /// Simulates `seconds` more, in fixed steps, carrying any remainder over to the next advance.
@@ -140,11 +304,22 @@ impl World {
     pub fn advance(&mut self, seconds: f32) -> Motion {
         assert!(seconds.is_finite() && seconds >= 0.0, "time must move forward");
         self.unsimulated = (self.unsimulated + seconds).min(MAX_ADVANCE);
+        self.impact = 0.0;
         while self.unsimulated >= STEP {
-            self.physics.step();
+            self.step();
             self.unsimulated -= STEP;
         }
         self.motion()
+    }
+
+    /// How hard the hardest impact in the last advance was, as the change of speed it caused, in points per second.
+    /// It's 0 when nothing hit anything hard enough to feel.
+    #[must_use]
+    pub fn impact(&self) -> f32 {
+        if self.impact < IMPACT_THRESHOLD {
+            return 0.0;
+        }
+        self.impact * POINTS_PER_METRE
     }
 
     /// Writes each view's pose into `poses`, in the order the frames were given.
@@ -163,6 +338,52 @@ impl World {
                 angle: rigid_body.rotation().angle(),
             };
         }
+    }
+
+    fn step(&mut self) {
+        self.pull_held_view();
+        let bodies = &self.physics.bodies;
+        self.velocities.clear();
+        self.velocities
+            .extend(self.bodies.iter().map(|body| bodies[body.handle].linvel()));
+        self.physics.step();
+        // Gravity changes the speed of every view in the air by this much a step, so only the rest is an impact.
+        let pulled = self.physics.gravity * STEP;
+        for (body, before) in self.bodies.iter().zip(&self.velocities) {
+            let body = &mut self.physics.bodies[body.handle];
+            if body.is_sleeping() {
+                continue;
+            }
+            self.impact = self.impact.max((body.linvel() - *before - pulled).length());
+            limit_speed(body);
+        }
+    }
+
+    /// Pulls the view held towards the finger, by a critically damped spring between the finger and the point it
+    /// holds: it closes the gap as fast as it can without overshooting.
+    fn pull_held_view(&mut self) {
+        let Some(grab) = &self.grab else {
+            return;
+        };
+        let body = &mut self.physics.bodies[grab.body];
+        let anchor = body.position().transform_point(grab.anchor);
+        let velocity = body.velocity_at_point(anchor);
+        let acceleration = (grab.finger - anchor) * GRAB_STIFFNESS.powi(2) - velocity * (2.0 * GRAB_STIFFNESS);
+        body.apply_impulse_at_point(acceleration * body.mass() * STEP, anchor, true);
+        // A finger far away asks for any speed at all, and the step that follows would move the view by it.
+        limit_speed(body);
+    }
+
+    /// Applies gravity, scaled, plus the phone's own motion, unless that changes the pull by less than the sensor's
+    /// jitter.
+    fn apply_pull(&mut self) {
+        let pull = (self.gravity * self.gravity_scale + self.jolt).clamp_length_max(MAX_PULL);
+        if pull.distance(self.pull) < WAKE_THRESHOLD {
+            return;
+        }
+        self.pull = pull;
+        self.physics.gravity = pull * GRAVITY;
+        self.physics.wake_up_all(true);
     }
 
     fn motion(&self) -> Motion {
@@ -199,7 +420,7 @@ fn add_walls(physics: &mut PhysicsWorld, width: f32, height: f32) {
 }
 
 /// Adds a box the size of `frame`, at its place, starting to spin at `spin` radians per second.
-fn add_body(physics: &mut PhysicsWorld, frame: &Rect, spin: f32) -> Body {
+fn add_body(physics: &mut PhysicsWorld, frame: &Rect, spin: f32, bounciness: f32) -> Body {
     assert!(
         is_positive(frame.width) && is_positive(frame.height),
         "a view must have a size"
@@ -213,11 +434,26 @@ fn add_body(physics: &mut PhysicsWorld, frame: &Rect, spin: f32) -> Body {
         .ccd_enabled(true);
     let half_width = frame.width / 2.0 / POINTS_PER_METRE;
     let half_height = frame.height / 2.0 / POINTS_PER_METRE;
+    // The walls don't bounce, so a view's own bounciness decides, and not the average of the two.
     let collider = ColliderBuilder::cuboid(half_width, half_height)
-        .restitution(RESTITUTION)
+        .restitution(bounciness)
+        .restitution_combine_rule(CoefficientCombineRule::Max)
         .friction(FRICTION);
-    let (handle, _) = physics.insert(body, collider);
-    Body { handle, start }
+    let (handle, collider) = physics.insert(body, collider);
+    Body {
+        handle,
+        collider,
+        start,
+    }
+}
+
+/// Slows `body` to [`MAX_SPEED`] if it's going faster.
+fn limit_speed(body: &mut RigidBody) {
+    let velocity = body.linvel();
+    let speed = velocity.length();
+    if speed > MAX_SPEED {
+        body.set_linvel(velocity * (MAX_SPEED / speed), false);
+    }
 }
 
 /// An endless run of spins, spread evenly across [`SPIN_RANGE`] around zero.

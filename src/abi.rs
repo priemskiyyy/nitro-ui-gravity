@@ -57,8 +57,125 @@ pub unsafe extern "C" fn gravity_world_set_gravity(world: *mut GravityWorld, x: 
     world.set_gravity(Vector::new(x, y));
 }
 
+/// Sets how strongly gravity pulls, as a share of its usual strength: 0 lets views float, and 0.17 is the Moon's.
+/// A negative or infinite scale aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_set_gravity_scale(world: *mut GravityWorld, scale: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.set_gravity_scale(scale);
+}
+
+/// Sets the pull of the phone's own motion along `(x, y)`, in units of full gravity on the screen's axes: the
+/// phone's acceleration, turned around, since moving the phone one way throws the views the other. A hand's tremor
+/// is too small to count.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_set_jolt(world: *mut GravityWorld, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.set_jolt(Vector::new(x, y));
+}
+
+/// Sets the share of its speed a view keeps when it bounces, from 0 to 1. Anything else aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_set_bounciness(world: *mut GravityWorld, bounciness: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.set_bounciness(bounciness);
+}
+
+/// Adds a body for each of the `count` frames at `frames`, falling from where it is. Their poses come after those
+/// of the views already here.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call. `frames` must point
+/// to `count` frames, unless `count` is 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_add(world: *mut GravityWorld, frames: *const GravityFrame, count: usize) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    // SAFETY: the caller promises `frames` points to `count` frames.
+    let frames = unsafe { slice_or_empty(frames, count) };
+    world.add(frames);
+}
+
+/// Holds the view at `index`, in the order views were given, by the point `(x, y)`, in points. A view held
+/// elsewhere is let go first. An index past the last view aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_grab(world: *mut GravityWorld, index: usize, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.grab(index, Vector::new(x, y));
+}
+
+/// Moves the finger holding a view to `(x, y)`, in points. Without a view held, it does nothing.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_drag(world: *mut GravityWorld, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.drag(Vector::new(x, y));
+}
+
+/// Lets go of the view held, which keeps the speed it had, so a quick drag throws it.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_release(world: *mut GravityWorld) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.release();
+}
+
+/// Pushes every view away from `(x, y)`, in points, harder the nearer it is.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_blast(world: *mut GravityWorld, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.blast(Vector::new(x, y));
+}
+
+/// How hard the hardest impact in the last advance was, as the change of speed it caused, in points per second,
+/// or 0 if nothing hit anything hard enough to feel.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing may change it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_impact(world: *const GravityWorld) -> f32 {
+    // SAFETY: the caller promises a live world that nothing changes during the call.
+    let GravityWorld(world) = unsafe { &*world };
+    world.impact()
+}
+
 /// Simulates `seconds` more, in fixed steps, and returns whether any view is still moving. Once none is, the
-/// poses stay the same until gravity changes.
+/// poses stay the same until the pull changes, a finger grabs a view or something blasts.
 ///
 /// # Safety
 ///
