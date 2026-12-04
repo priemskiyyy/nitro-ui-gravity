@@ -58,6 +58,87 @@ const renderBoxes = async (count: number): Promise<Scene> => {
   return { screen, boxes, movePile };
 };
 
+type Shape = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  cornerRadius?: number;
+};
+
+type ShapeScene = { screen: ViewRef; views: ViewRef[] };
+
+type ShapeScreenProps = {
+  shapes: Shape[];
+  onScreen: (view: ViewRef) => void;
+  onView: (index: number, view: ViewRef) => void;
+};
+
+// The React Compiler runs on tests too, so what the refs write to comes in as props rather than from the closure.
+const ShapeScreen: React.FunctionComponent<ShapeScreenProps> = ({
+  shapes,
+  onScreen,
+  onView,
+}) => (
+  <View
+    ref={(view) => {
+      if (view !== null) {
+        onScreen(view);
+      }
+    }}
+    layout={{ flex: 1 }}
+  >
+    {shapes.map((shape, index) => (
+      <View
+        key={index}
+        ref={(view) => {
+          if (view !== null) {
+            onView(index, view);
+          }
+        }}
+        layout={{
+          position: "absolute",
+          left: shape.left,
+          top: shape.top,
+          width: shape.width,
+          height: shape.height,
+        }}
+        style={{ background: "tomato", cornerRadius: shape.cornerRadius ?? 0 }}
+      />
+    ))}
+  </View>
+);
+
+// A screen with a view for each of `shapes`, placed where it says.
+const renderShapes = async (shapes: Shape[]): Promise<ShapeScene> => {
+  const views: ViewRef[] = [];
+  let screen: ViewRef | undefined;
+
+  await render(
+    <ShapeScreen
+      shapes={shapes}
+      onScreen={(view) => {
+        screen = view;
+      }}
+      onView={(index, view) => {
+        views[index] = view;
+      }}
+    />
+  );
+  if (screen === undefined || views.length !== shapes.length) {
+    throw new Error("The shapes didn't render.");
+  }
+  return { screen, views };
+};
+
+const only = <Item,>(items: Item[], index: number): Item => {
+  const item = items[index];
+  if (item === undefined) {
+    throw new Error(`There's nothing at ${String(index)}.`);
+  }
+  return item;
+};
+
 const bottomOf = (view: ViewRef): number => {
   const frame = view.getFrameInWindow();
   return frame.y + frame.height;
@@ -204,6 +285,25 @@ describe("Gravity.drop", () => {
     await waitUntilLanded(scene, box);
     await fall.restore();
   }, 10_000);
+
+  // Dropped a little off the top of another ball, a ball rolls off it to the floor, where a box would stay on top.
+  it("gives a round view a round body", async () => {
+    const scene = await renderShapes([
+      { left: 100, top: 300, width: 60, height: 60, cornerRadius: 30 },
+      { left: 110, top: 150, width: 60, height: 60, cornerRadius: 30 },
+    ]);
+    const ball = only(scene.views, 1);
+    const fall = Gravity.drop(scene.views);
+
+    // A turned view's frame is larger than the view, so its centre says where it rests.
+    await waitFor(
+      () => {
+        expectNear(centreOf(ball).y, bottomOf(scene.screen) - 30);
+      },
+      { timeout: 5000 }
+    );
+    await fall.restore();
+  });
 
   it("refuses to drop no views", () => {
     expect(() => Gravity.drop([])).toThrow(/at least one view/);
@@ -480,4 +580,156 @@ describe("Fall.getFrameRate", () => {
     expect(fall.getFrameRate()).toBe(0);
     await restoring;
   }, 10_000);
+});
+
+describe("Fall.pin", () => {
+  it("hangs a view from a pin, straight down", async () => {
+    const scene = await renderShapes([
+      { left: 20, top: 100, width: 200, height: 40 },
+    ]);
+    const bar = only(scene.views, 0);
+    const start = bar.getFrameInWindow();
+    const fall = Gravity.drop([bar]);
+
+    // 10 points from its left end, so it hangs with its centre 90 points below the pin.
+    fall.pin(bar, 10, 20);
+
+    await waitFor(
+      () => {
+        const centre = centreOf(bar);
+        expect(Math.abs(centre.x - (start.x + 10))).toBeLessThan(2);
+        expect(Math.abs(centre.y - (start.y + 20 + 90))).toBeLessThan(2);
+      },
+      { timeout: 5000 }
+    );
+    await fall.restore();
+  });
+
+  // The point is the view's own, so it's found wherever the view has fallen to.
+  it("pins a view where it is now", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+    await waitUntilLanded(scene, box);
+    const landed = centreOf(box);
+
+    fall.pin(box, BOX_SIZE / 2, BOX_SIZE / 2);
+    fall.blast(landed.x, bottomOf(scene.screen));
+    await pause(1000);
+
+    const centre = centreOf(box);
+    expect(Math.abs(centre.x - landed.x)).toBeLessThan(2);
+    expect(Math.abs(centre.y - landed.y)).toBeLessThan(2);
+    await fall.restore();
+  });
+
+  it("refuses a view that isn't falling here", async () => {
+    const scene = await renderBoxes(2);
+    const fall = Gravity.drop([firstBox(scene)]);
+    const other = only(scene.boxes, 1);
+
+    expect(() => {
+      fall.pin(other, 0, 0);
+    }).toThrow(/falling here/);
+    await fall.restore();
+  });
+
+  it("refuses a point that isn't finite", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+
+    expect(() => {
+      fall.pin(box, Number.NaN, 0);
+    }).toThrow(/finite point/);
+    expect(() => {
+      fall.pin(box, 0, Number.NEGATIVE_INFINITY);
+    }).toThrow(/finite point/);
+    await fall.restore();
+  });
+});
+
+describe("Fall.unpin", () => {
+  it("lets a pinned view fall", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+    fall.pin(box, BOX_SIZE / 2, BOX_SIZE / 2);
+    await pause(500);
+
+    fall.unpin(box);
+
+    await waitUntilLanded(scene, box);
+    await fall.restore();
+  });
+
+  it("refuses a view that isn't falling here", async () => {
+    const scene = await renderBoxes(2);
+    const fall = Gravity.drop([firstBox(scene)]);
+    const other = only(scene.boxes, 1);
+
+    expect(() => {
+      fall.unpin(other);
+    }).toThrow(/falling here/);
+    await fall.restore();
+  });
+});
+
+describe("Fall.rewind", () => {
+  // Thrown along the floor after it lands, the box rewinds back along the floor to where it landed, and only then up
+  // to where it started. Flying straight home, it would never touch the floor again, and played forwards, it would be
+  // home before it landed.
+  it("plays the fall backwards, through where the view landed", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const start = centreOf(box);
+    const fall = Gravity.drop([box]);
+    await waitUntilLanded(scene, box);
+    const landed = centreOf(box);
+    fall.blast(landed.x - BOX_SIZE, landed.y);
+    await pause(1500);
+
+    let isHome = false;
+    const rewound = fall.rewind().then(() => {
+      isHome = true;
+    });
+    const path: { x: number; y: number }[] = [];
+    while (!isHome) {
+      path.push(centreOf(box));
+      await pause(5);
+    }
+    await rewound;
+
+    const isNear = (
+      point: { x: number; y: number },
+      other: { x: number; y: number }
+    ) => Math.abs(point.x - other.x) < 20 && Math.abs(point.y - other.y) < 20;
+    const landing = path.findIndex((centre) => isNear(centre, landed));
+    const home = path.findIndex((centre) => isNear(centre, start));
+    expect(landing).toBeGreaterThanOrEqual(0);
+    expect(home).toBeGreaterThan(landing);
+  }, 10_000);
+
+  it("puts views back where layout has them", async () => {
+    const scene = await renderBoxes(3);
+    const before = scene.boxes.map((box) => box.getFrameInWindow());
+    const fall = Gravity.drop(scene.boxes);
+    fall.toss();
+    await pause(1000);
+
+    await fall.rewind();
+
+    expect(scene.boxes.map((box) => box.getFrameInWindow())).toEqual(before);
+  });
+
+  it("resolves every rewind and restore of the same fall", async () => {
+    const scene = await renderBoxes(1);
+    const fall = Gravity.drop(scene.boxes);
+    await pause(300);
+
+    await expect(
+      Promise.all([fall.rewind(), fall.restore(), fall.rewind()])
+    ).resolves.toBeDefined();
+    await expect(fall.rewind()).resolves.toBeUndefined();
+  });
 });
