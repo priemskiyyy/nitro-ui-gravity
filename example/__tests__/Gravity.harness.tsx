@@ -298,6 +298,24 @@ describe("Fall.blast", () => {
     await fall.restore();
   });
 
+  // A resting pile is drawn about 15 times a second, so when something wakes it, the next frame comes sooner than the
+  // one it last drew for.
+  it("wakes a resting pile", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+    await waitUntilLanded(scene, box);
+    await pause(SLEEP_DELAY);
+    const frame = box.getFrameInWindow();
+
+    fall.blast(frame.x + frame.width / 2, bottomOf(scene.screen));
+
+    await waitFor(() => {
+      expect(bottomOf(box)).toBeLessThan(bottomOf(scene.screen) - 2 * BOX_SIZE);
+    });
+    await fall.restore();
+  }, 10_000);
+
   it("refuses a point that isn't finite", async () => {
     const scene = await renderBoxes(1);
     const fall = Gravity.drop(scene.boxes);
@@ -368,4 +386,98 @@ describe("Fall.setBounciness", () => {
     }
     await fall.restore();
   });
+});
+
+describe("Fall.toss", () => {
+  it("throws views up before they fall", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const start = box.getFrameInWindow().y;
+    const fall = Gravity.drop([box]);
+
+    fall.toss();
+
+    await waitFor(() => {
+      expect(box.getFrameInWindow().y).toBeLessThan(start - 10);
+    });
+    await fall.restore();
+  });
+});
+
+describe("Fall.setTimeScale", () => {
+  it("plays a fall in slow motion", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+
+    // A box dropped from the top lands in under a second in real time, and has fallen about 60 points by then at a
+    // quarter of the speed.
+    fall.setTimeScale(0.25);
+    await pause(1000);
+    expect(bottomOf(box)).toBeLessThan(bottomOf(scene.screen) - 4 * BOX_SIZE);
+    fall.setTimeScale(1);
+
+    await waitUntilLanded(scene, box);
+    await fall.restore();
+  });
+
+  it("refuses a scale that isn't more than 0 and at most 1", async () => {
+    const scene = await renderBoxes(1);
+    const fall = Gravity.drop(scene.boxes);
+
+    for (const scale of [0, -1, 1.5, Number.NaN]) {
+      expect(() => {
+        fall.setTimeScale(scale);
+      }).toThrow(/more than 0 and at most 1/);
+    }
+    await fall.restore();
+  });
+});
+
+describe("Fall.setSoundVolume", () => {
+  // The knocks themselves can't be heard from here, but the shared engine they play through must start and stop as
+  // falls turn their sound on and off.
+  it("turns sound on and off, for one fall after another", async () => {
+    const scene = await renderBoxes(1);
+    for (const volumes of [
+      [0.5, 1, 0, 1],
+      [1, 0],
+    ]) {
+      const fall = Gravity.drop(scene.boxes);
+      for (const volume of volumes) {
+        fall.setSoundVolume(volume);
+      }
+      await fall.restore();
+    }
+  });
+
+  it("refuses a volume outside 0 to 1", async () => {
+    const scene = await renderBoxes(1);
+    const fall = Gravity.drop(scene.boxes);
+
+    for (const volume of [-0.1, 1.1, Number.NaN]) {
+      expect(() => {
+        fall.setSoundVolume(volume);
+      }).toThrow(/from 0 to 1/);
+    }
+    await fall.restore();
+  });
+});
+
+describe("Fall.getFrameRate", () => {
+  it("reports the screen's rate while views move, a slow one once they rest, and 0 once restored", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+
+    await pause(300);
+    expect(fall.getFrameRate()).toBeGreaterThan(45);
+    await waitUntilLanded(scene, box);
+    await pause(SLEEP_DELAY);
+    expect(fall.getFrameRate()).toBeLessThan(35);
+
+    const restoring = fall.restore();
+    expect(fall.getFrameRate()).toBe(0);
+    await restoring;
+  }, 10_000);
 });

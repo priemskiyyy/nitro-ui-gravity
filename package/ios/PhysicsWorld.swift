@@ -69,8 +69,29 @@ final class PhysicsWorld {
     gravity_world_blast(world, Float(point.x), Float(point.y))
   }
 
-  /// The hardest impact in the last advance, in points per second, or 0 if none was hard enough to feel.
-  var impact: Float {
+  /// Throws every view up into the air, each at its own speed.
+  func toss() {
+    gravity_world_toss(world)
+  }
+
+  /// Puts a black hole at `point`, or moves it there.
+  func attract(to point: CGPoint) {
+    gravity_world_attract(world, Float(point.x), Float(point.y))
+  }
+
+  /// Takes the black hole away.
+  func stopAttracting() {
+    gravity_world_stop_attracting(world)
+  }
+
+  /// Sets how fast time passes in the world, as a share of real time, more than 0 and at most 1.
+  func setTimeScale(_ scale: Double) {
+    gravity_world_set_time_scale(world, Float(scale))
+  }
+
+  /// The hardest impact in the last advance, in points per second, and the index of the view it hit. Its speed is 0
+  /// if none was hard enough to feel.
+  var impact: GravityImpact {
     gravity_world_impact(world)
   }
 
