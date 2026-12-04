@@ -1,4 +1,4 @@
-import { type HybridObject, iOS } from "nitro-core";
+import { Android, type HybridObject, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
 import type { Fall } from "./Fall.nitro";
@@ -6,6 +6,7 @@ import type { ShakeSubscription } from "./ShakeSubscription";
 
 /** Drops NitroUI views under real physics, and tells when the phone is shaken. */
 @iOS({ language: "swift", implementation: { className: "HybridGravity" } })
+@Android({ language: "kotlin", implementation: { className: "HybridGravity" } })
 export declare class Gravity extends HybridObject {
   /**
    * Lets `views` fall from where they are, bouncing off each other and the screen's edges, until the returned
