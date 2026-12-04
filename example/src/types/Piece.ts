@@ -1,18 +1,16 @@
-/** One thing on the screen that falls when the phone is shaken. */
+/** One thing on the screen that falls. */
 export type Piece =
+  | { type: "TAGLINE"; id: string; text: string }
+  | { type: "WEATHER"; id: string }
+  | { type: "MUSIC"; id: string }
+  | { type: "NOTIFICATION"; id: string }
   | {
-      type: "CARD";
-      id: string;
-      title: string;
-      detail: string;
-      colors: [string, string];
-    }
-  | {
-      type: "TILE";
+      type: "APP_ICON";
       id: string;
       emoji: string;
       label: string;
       colors: [string, string];
     }
-  | { type: "CHIP"; id: string; label: string }
-  | { type: "COUNTER"; id: string };
+  | { type: "COUNTER"; id: string }
+  | { type: "SWITCH"; id: string; emoji: string }
+  | { type: "CHIP"; id: string; label: string };

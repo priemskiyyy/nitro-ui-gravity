@@ -22,15 +22,15 @@ const Counter: React.FunctionComponent<CounterProps> = ({ ref }) => {
       layout={{
         width: "60%",
         flexGrow: 1,
-        height: 72,
+        height: 56,
         alignItems: "center",
         justifyContent: "center",
       }}
-      style={{ background: COLORS.TEXT, cornerRadius: 36 }}
+      style={{ background: COLORS.INK, cornerRadius: 28 }}
       gestureRecognizers={tap}
     >
-      <Text fontSize={17} fontWeight="semibold" color={COLORS.BACKGROUND}>
-        {taps === 0 ? "Tap me mid-air" : `Tapped ${String(taps)}×`}
+      <Text fontSize={17} fontWeight="semibold" color={COLORS.WHITE}>
+        {taps === 0 ? "Tap me mid-air 👆" : `Tapped ${String(taps)}×`}
       </Text>
     </View>
   );

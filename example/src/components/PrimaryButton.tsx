@@ -2,22 +2,23 @@ import type React from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { COLORS } from "constants/COLORS";
+import { SOFT_SHADOW } from "constants/SHADOWS";
 import type { PileStatus } from "hooks/usePile";
 import { useTapGesture } from "hooks/useTapGesture";
 
 const LABELS: Record<PileStatus, string> = {
-  STILL: "Drop everything",
-  FALLING: "Put it all back",
+  STILL: "Drop it",
+  FALLING: "Put it back",
   RESTORING: "Coming back…",
 };
 
-type DropButtonProps = {
+type PrimaryButtonProps = {
   status: PileStatus;
   onPress: () => void;
 };
 
 // Does what a shake does. Simulators have no motion sensors, so this is how to drop things there.
-const DropButton: React.FunctionComponent<DropButtonProps> = ({
+const PrimaryButton: React.FunctionComponent<PrimaryButtonProps> = ({
   status,
   onPress,
 }) => {
@@ -26,19 +27,28 @@ const DropButton: React.FunctionComponent<DropButtonProps> = ({
   return (
     <View
       layout={{
-        height: 44,
-        paddingHorizontal: 20,
+        flex: 1,
+        height: 52,
+        alignItems: "center",
         justifyContent: "center",
-        marginTop: 16,
       }}
-      style={{ background: COLORS.ACCENT, cornerRadius: 22 }}
+      style={{
+        background: {
+          type: "linear-gradient",
+          colors: [COLORS.HOT_PINK, COLORS.VIOLET],
+          start: { x: 0, y: 0.5 },
+          end: { x: 1, y: 0.5 },
+        },
+        cornerRadius: 26,
+        boxShadow: SOFT_SHADOW,
+      }}
       gestureRecognizers={tap}
     >
-      <Text fontSize={17} fontWeight="semibold" color={COLORS.TEXT}>
+      <Text fontSize={17} fontWeight="bold" color={COLORS.WHITE}>
         {LABELS[status]}
       </Text>
     </View>
   );
 };
 
-export default DropButton;
+export default PrimaryButton;
