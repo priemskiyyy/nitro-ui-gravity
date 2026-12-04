@@ -3,8 +3,10 @@
 use std::ptr;
 
 use gravity_core::{
-    GravityFrame, GravityPose, GravityWorld, gravity_world_advance, gravity_world_create, gravity_world_destroy,
-    gravity_world_set_gravity, gravity_world_write_poses,
+    GravityFrame, GravityPose, GravityWorld, gravity_world_add, gravity_world_advance, gravity_world_blast,
+    gravity_world_create, gravity_world_destroy, gravity_world_drag, gravity_world_grab, gravity_world_impact,
+    gravity_world_release, gravity_world_set_bounciness, gravity_world_set_gravity, gravity_world_set_gravity_scale,
+    gravity_world_set_jolt, gravity_world_write_poses,
 };
 
 const WIDTH: f32 = 400.0;
@@ -30,6 +32,62 @@ impl World {
     fn set_gravity(&mut self, x: f32, y: f32) {
         // SAFETY: the world is live and only this call uses it.
         unsafe { gravity_world_set_gravity(self.pointer, x, y) };
+    }
+
+    fn set_gravity_scale(&mut self, scale: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_set_gravity_scale(self.pointer, scale) };
+    }
+
+    fn set_jolt(&mut self, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_set_jolt(self.pointer, x, y) };
+    }
+
+    fn set_bounciness(&mut self, bounciness: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_set_bounciness(self.pointer, bounciness) };
+    }
+
+    fn add(&mut self, frames: &[GravityFrame]) {
+        // SAFETY: the world is live and only this call uses it, and the pointer and count describe `frames`.
+        unsafe { gravity_world_add(self.pointer, frames.as_ptr(), frames.len()) };
+        self.count += frames.len();
+    }
+
+    fn grab(&mut self, index: usize, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_grab(self.pointer, index, x, y) };
+    }
+
+    fn drag(&mut self, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_drag(self.pointer, x, y) };
+    }
+
+    fn release(&mut self) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_release(self.pointer) };
+    }
+
+    fn blast(&mut self, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_blast(self.pointer, x, y) };
+    }
+
+    fn impact(&self) -> f32 {
+        // SAFETY: the world is live and nothing changes it during the call.
+        unsafe { gravity_world_impact(self.pointer) }
+    }
+
+    /// Advances `seconds`, a frame at a time.
+    fn run(&mut self, seconds: f32) {
+        // Truncating is fine: a part of a frame is too short to matter here.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let frames = (seconds / FRAME) as usize;
+        for _ in 0..frames {
+            self.advance(FRAME);
+        }
     }
 
     fn advance(&mut self, seconds: f32) -> bool {
@@ -194,4 +252,214 @@ fn a_world_with_no_views_rests_from_the_start() {
     assert!(!world.advance(FRAME));
     // SAFETY: the world is live, and a count of 0 needs no room, so the null pointer is never written.
     unsafe { gravity_world_write_poses(world.pointer, ptr::null_mut(), 0) };
+}
+
+/// A view resting on the floor, with its centre at (200, 770).
+fn view_on_the_floor() -> World {
+    let mut world = World::new(&[frame(170.0, 740.0, 60.0, 60.0)]);
+    world.settle();
+    world
+}
+
+#[test]
+fn shaking_the_phone_throws_resting_views_about() {
+    let mut world = view_on_the_floor();
+
+    // The phone drops fast, so what's in it is thrown up: 1.9 g up, past the tremor and gravity.
+    world.set_jolt(0.0, -3.0);
+    world.run(0.2);
+
+    assert!(world.poses()[0].y < -40.0, "the view stayed on the floor");
+}
+
+#[test]
+fn even_a_violent_shake_pulls_no_harder_than_four_times_gravity() {
+    let mut world = World::new(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    world.set_gravity_scale(0.0);
+
+    world.set_jolt(0.0, 20.0);
+    world.run(0.1);
+
+    // Four times gravity moves a view 39 points in a tenth of a second, from rest.
+    assert!(world.poses()[0].y < 45.0, "it moved {} points", world.poses()[0].y);
+}
+
+#[test]
+fn a_hand_trembling_doesnt_wake_a_resting_pile() {
+    let mut world = World::new(&tiles(10));
+    world.settle();
+    let resting = world.poses();
+
+    world.set_jolt(0.06, -0.05);
+
+    assert!(!world.advance(FRAME), "the pile woke up");
+    assert_eq!(world.poses(), resting);
+}
+
+#[test]
+fn without_gravity_views_float_where_they_are() {
+    // Far enough apart that they don't touch as they turn.
+    let mut world = World::new(&[
+        frame(20.0, 300.0, 60.0, 60.0),
+        frame(170.0, 300.0, 60.0, 60.0),
+        frame(320.0, 300.0, 60.0, 60.0),
+    ]);
+    world.set_gravity_scale(0.0);
+
+    world.run(1.0);
+
+    assert!(
+        world
+            .poses()
+            .iter()
+            .all(|pose| pose.x.abs() < 0.5 && pose.y.abs() < 0.5)
+    );
+}
+
+#[test]
+fn moon_gravity_pulls_a_sixth_as_hard() {
+    let mut earth = World::new(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    let mut moon = World::new(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    moon.set_gravity_scale(0.17);
+
+    earth.run(0.25);
+    moon.run(0.25);
+
+    assert_near(moon.poses()[0].y / earth.poses()[0].y, 0.17, 0.01);
+}
+
+/// How high a view dropped from near the top bounces after it first reaches the floor, in points.
+fn rebound(bounciness: f32) -> f32 {
+    let mut world = World::new(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    world.set_bounciness(bounciness);
+    let floor = 640.0;
+    while world.poses()[0].y < floor - 1.0 {
+        world.advance(FRAME);
+    }
+    let mut highest = floor;
+    for _ in 0..120 {
+        world.advance(FRAME);
+        highest = highest.min(world.poses()[0].y);
+    }
+    floor - highest
+}
+
+#[test]
+fn a_bouncy_view_bounces_back_most_of_the_way_up() {
+    // From 640 points up, a bounce that kept nine tenths of its speed would climb 0.81 of the way back. Rapier's
+    // contacts give a little, so it climbs about two thirds.
+    assert!(rebound(0.9) > 350.0, "it bounced {} points", rebound(0.9));
+    assert!(rebound(0.25) < 60.0, "it bounced {} points", rebound(0.25));
+}
+
+#[test]
+fn an_added_view_falls_onto_the_views_already_there() {
+    let mut world = World::new(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    world.settle();
+
+    world.add(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    world.settle();
+
+    // The first view's centre rests at 770, so the second's rests 60 above it, at 710, from 130.
+    assert_near(world.poses()[1].y, 580.0, 1.0);
+}
+
+#[test]
+fn a_view_follows_the_finger_holding_it() {
+    let mut world = view_on_the_floor();
+
+    world.grab(0, 200.0, 770.0);
+    world.drag(260.0, 400.0);
+    world.run(1.0);
+
+    // Held by its centre, it hangs from the finger, a few points lower for its weight.
+    let pose = world.poses()[0];
+    assert_near(pose.x, 60.0, 1.0);
+    assert_near(pose.y, -370.0, 8.0);
+}
+
+#[test]
+fn a_view_held_by_its_end_hangs_turned() {
+    let mut world = World::new(&[frame(50.0, 740.0, 300.0, 60.0)]);
+    world.settle();
+
+    // Held 10 points from its left end, and lifted clear of the walls, it swings down to hang upright.
+    world.grab(0, 60.0, 770.0);
+    world.drag(200.0, 250.0);
+    world.run(2.0);
+
+    assert!(world.poses()[0].angle.abs() > 1.0, "it hung level");
+}
+
+#[test]
+fn a_view_let_go_mid_drag_flies_on_past_the_finger() {
+    let mut world = view_on_the_floor();
+    world.set_gravity_scale(0.0);
+    world.grab(0, 200.0, 770.0);
+    // Up at 12 metres a second for a third of a second, to 400 points above where it was held.
+    for step in 1..=40_u8 {
+        world.drag(200.0, 770.0 - 10.0 * f32::from(step));
+        world.advance(FRAME);
+    }
+
+    world.release();
+    world.run(0.25);
+
+    // Still held, it would stop where the finger did, at -400.
+    assert!(world.poses()[0].y < -500.0, "it stopped at {}", world.poses()[0].y);
+}
+
+#[test]
+fn a_thrown_view_never_goes_faster_than_the_speed_limit() {
+    let mut world = view_on_the_floor();
+    world.set_gravity_scale(0.0);
+    world.grab(0, 200.0, 770.0);
+    world.drag(200.0, -100_000.0);
+
+    let mut previous = world.poses()[0].y;
+    for _ in 0..30 {
+        world.advance(FRAME);
+        let y = world.poses()[0].y;
+        // 30 metres a second is 25 points a frame.
+        assert!(previous - y <= 25.1, "it moved {} points in a frame", previous - y);
+        previous = y;
+    }
+}
+
+#[test]
+fn a_blast_pushes_views_away_and_nearer_ones_harder() {
+    // One view above the blast and one below, each with room to fly before it reaches a wall.
+    let mut world = World::new(&[frame(170.0, 300.0, 60.0, 60.0), frame(170.0, 550.0, 60.0, 60.0)]);
+    world.set_gravity_scale(0.0);
+
+    // 70 points from the upper view's centre and 180 from the lower one's.
+    world.blast(200.0, 400.0);
+    world.run(0.05);
+
+    // The near view gets 13 metres a second, and the far one 9.
+    let poses = world.poses();
+    assert!(poses[0].y < 0.0 && poses[1].y > 0.0, "a view moved towards the blast");
+    assert!(-poses[0].y > 1.2 * poses[1].y, "{} against {}", -poses[0].y, poses[1].y);
+}
+
+#[test]
+fn a_view_landing_is_felt_and_a_resting_one_isnt() {
+    let mut world = World::new(&[frame(170.0, 100.0, 60.0, 60.0)]);
+    let mut hardest_in_the_air = 0.0_f32;
+    while world.poses()[0].y < 600.0 {
+        world.advance(FRAME);
+        hardest_in_the_air = hardest_in_the_air.max(world.impact());
+    }
+    let mut hardest_landing = 0.0_f32;
+    for _ in 0..30 {
+        world.advance(FRAME);
+        hardest_landing = hardest_landing.max(world.impact());
+    }
+    world.settle();
+    world.advance(FRAME);
+
+    assert_eq!(hardest_in_the_air, 0.0);
+    // It lands at about 16 metres a second, and stops or bounces back.
+    assert!(hardest_landing > 1500.0, "the landing felt like {hardest_landing}");
+    assert_eq!(world.impact(), 0.0);
 }

@@ -43,6 +43,34 @@ void gravity_world_destroy(GravityWorld *_Nonnull world);
 /// Points gravity along (x, y), in units of full gravity on the screen's axes: (0, 1) is straight down.
 void gravity_world_set_gravity(GravityWorld *_Nonnull world, float x, float y);
 
+/// Sets how strongly gravity pulls, as a share of its usual strength: 0 floats, and 0.17 is the Moon's.
+void gravity_world_set_gravity_scale(GravityWorld *_Nonnull world, float scale);
+
+/// Sets the pull of the phone's own motion, in units of full gravity on the screen's axes: its acceleration,
+/// turned around. A hand's tremor is too small to count.
+void gravity_world_set_jolt(GravityWorld *_Nonnull world, float x, float y);
+
+/// Sets the share of its speed a view keeps when it bounces, from 0 to 1.
+void gravity_world_set_bounciness(GravityWorld *_Nonnull world, float bounciness);
+
+/// Adds a body for each of the `count` frames, falling from where it is. Their poses come after the others'.
+void gravity_world_add(GravityWorld *_Nonnull world, const GravityFrame *_Nullable frames, size_t count);
+
+/// Holds the view at `index` by the point (x, y), in points, letting go of any other.
+void gravity_world_grab(GravityWorld *_Nonnull world, size_t index, float x, float y);
+
+/// Moves the finger holding a view to (x, y), in points.
+void gravity_world_drag(GravityWorld *_Nonnull world, float x, float y);
+
+/// Lets go of the view held, which keeps its speed.
+void gravity_world_release(GravityWorld *_Nonnull world);
+
+/// Pushes every view away from (x, y), in points, harder the nearer it is.
+void gravity_world_blast(GravityWorld *_Nonnull world, float x, float y);
+
+/// The hardest impact in the last advance, as a change of speed in points per second, or 0 if none was felt.
+float gravity_world_impact(const GravityWorld *_Nonnull world);
+
 /// Simulates `seconds` more, in fixed steps, and returns whether any view is still moving.
 bool gravity_world_advance(GravityWorld *_Nonnull world, float seconds);
 
