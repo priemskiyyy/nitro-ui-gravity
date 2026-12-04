@@ -13,7 +13,13 @@ final class HybridFall: HybridFallSpec {
   private var poses: [GravityPose]
   private var clock: FrameClock?
   private var grabGesture: GrabGesture?
+  private var blackHoleGesture: BlackHoleGesture?
   private let haptics = ImpactHaptics()
+  /// How fast time passes in the world, as a share of real time.
+  private var timeScale: Float = 1
+  private var soundVolume: Float = 0
+  /// Whether this fall keeps the shared sound engine running, which it does while its sound is on.
+  private var isUsingSounds = false
   /// Whether anything moved in the last frame. Once nothing has, poses stay as they are until something wakes the
   /// views.
   private var isMoving = true
@@ -32,6 +38,7 @@ final class HybridFall: HybridFallSpec {
     DeviceMotion.shared.addUser()
     ActiveFalls.insert(self)
     grabGesture = GrabGesture(window: window, delegate: self)
+    blackHoleGesture = BlackHoleGesture(window: window, delegate: self)
     let clock = FrameClock { [weak self] seconds in self?.advance(by: seconds) }
     clock.start()
     self.clock = clock
@@ -72,6 +79,36 @@ final class HybridFall: HybridFallSpec {
     wake()
   }
 
+  func toss() throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    world.toss()
+    wake()
+  }
+
+  func setTimeScale(scale: Double) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard scale > 0, scale <= 1 else {
+      throw RuntimeError("Time's scale must be more than 0 and at most 1.")
+    }
+    timeScale = Float(scale)
+    world.setTimeScale(scale)
+  }
+
+  func setSoundVolume(volume: Double) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard (0...1).contains(volume) else {
+      throw RuntimeError("Volume goes from 0 to 1.")
+    }
+    soundVolume = Float(volume)
+    updateSoundUse()
+  }
+
+  func getFrameRate() throws -> Double {
+    dispatchPrecondition(condition: .onQueue(.main))
+    // The clock stops when the views start back.
+    return clock?.frameRate ?? 0
+  }
+
   func setGravityScale(scale: Double) throws {
     dispatchPrecondition(condition: .onQueue(.main))
     guard scale.isFinite, scale >= 0 else {
@@ -100,6 +137,9 @@ final class HybridFall: HybridFallSpec {
     clock = nil
     grabGesture?.remove()
     grabGesture = nil
+    blackHoleGesture?.remove()
+    blackHoleGesture = nil
+    updateSoundUse()
     UIView.animate(
       withDuration: 0.7,
       delay: 0,
@@ -126,6 +166,20 @@ final class HybridFall: HybridFallSpec {
     views.count * PhysicsWorld.approximateBytesPerBody
   }
 
+  /// Keeps the shared sound engine running while this fall has its sound on and isn't being restored.
+  private func updateSoundUse() {
+    let shouldUseSounds = soundVolume > 0 && restoration == nil
+    guard shouldUseSounds != isUsingSounds else {
+      return
+    }
+    isUsingSounds = shouldUseSounds
+    if shouldUseSounds {
+      ImpactSounds.shared.addUser()
+      return
+    }
+    ImpactSounds.shared.removeUser()
+  }
+
   /// Simulates at full frame rate from the next frame, as something may have set views moving.
   private func wake() {
     isMoving = true
@@ -148,10 +202,22 @@ final class HybridFall: HybridFallSpec {
       }
       return
     }
-    haptics.feel(world.impact)
+    feel(world.impact)
     world.writePoses(into: &poses)
     for (view, pose) in zip(views, poses) {
       view.move(to: pose)
+    }
+  }
+
+  /// Taps the phone and knocks for a hard impact, lower for a bigger view.
+  private func feel(_ impact: GravityImpact) {
+    guard impact.speed > 0 else {
+      return
+    }
+    haptics.feel(impact.speed)
+    if isUsingSounds {
+      let size = views[impact.index].size
+      ImpactSounds.shared.play(impact: impact.speed, size: size, volume: soundVolume, timeScale: timeScale)
     }
   }
 }
@@ -172,5 +238,31 @@ extension HybridFall: GrabGestureDelegate {
 
   func release() {
     world.release()
+  }
+}
+
+extension HybridFall: BlackHoleGestureDelegate {
+  func isEmptySpace(at point: CGPoint) -> Bool {
+    guard indexOfView(at: point) == nil, let window else {
+      return false
+    }
+    // Whatever is under the finger keeps the touch if it, or anything it's in, takes touches of its own.
+    var view = window.hitTest(point, with: nil)
+    while let current = view, current !== window {
+      if current is UIControl || !(current.gestureRecognizers ?? []).isEmpty {
+        return false
+      }
+      view = current.superview
+    }
+    return true
+  }
+
+  func attract(to point: CGPoint) {
+    world.attract(to: point)
+    wake()
+  }
+
+  func stopAttracting() {
+    world.stopAttracting()
   }
 }

@@ -40,6 +40,11 @@ final class FallingView {
     }
   }
 
+  /// The view's own size, which is its body's.
+  var size: CGSize {
+    view.bounds.size
+  }
+
   /// Whether `point`, in the window's coordinates, is on the view where it's drawn now.
   func contains(_ point: CGPoint) -> Bool {
     view.point(inside: view.convert(point, from: nil), with: nil)
