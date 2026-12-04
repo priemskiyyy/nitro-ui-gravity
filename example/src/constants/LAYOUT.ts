@@ -1,6 +1,6 @@
 /** Where the control bar sits below the safe area, and how tall it is. */
 export const CONTROL_BAR_TOP = 8;
-export const CONTROL_BAR_HEIGHT = 48;
+const CONTROL_BAR_HEIGHT = 48;
 
 /** Where the screen switcher sits below the safe area, under the control bar, and how tall it is. */
 export const SWITCHER_TOP = CONTROL_BAR_TOP + CONTROL_BAR_HEIGHT + 8;
