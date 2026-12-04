@@ -158,6 +158,8 @@ const firstBox = (scene: Scene): ViewRef => {
 };
 
 // Settled boxes lie flat, so their frames are exact, but a fraction of a point either way is rounding.
+// Near rather than equal: Android lays views out on whole pixels, so at 2.8125 pixels a point, 140 points is laid out
+// at 140.09.
 const expectNear = (actual: number, expected: number) => {
   expect(Math.abs(actual - expected)).toBeLessThan(1);
 };
@@ -260,13 +262,13 @@ describe("Gravity.drop", () => {
     scene.movePile();
 
     await waitFor(() => {
-      expect(box.getFrame().y).toBe(140);
+      expectNear(box.getFrame().y, 140);
     });
     await waitFor(() => {
       expectNear(bottomOf(box), bottomOf(scene.screen));
     });
     await fall.restore();
-    expect(box.getFrameInWindow().y).toBe(140);
+    expectNear(box.getFrameInWindow().y, 140);
   });
 
   // While a pile sleeps, nothing is drawn unless layout moves a view, so this takes a separate path.
@@ -280,7 +282,7 @@ describe("Gravity.drop", () => {
     scene.movePile();
 
     await waitFor(() => {
-      expect(box.getFrame().y).toBe(140);
+      expectNear(box.getFrame().y, 140);
     });
     await waitUntilLanded(scene, box);
     await fall.restore();
