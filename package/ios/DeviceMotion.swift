@@ -1,3 +1,4 @@
+internal import CoreGraphics
 internal import CoreMotion
 internal import Foundation
 
@@ -22,6 +23,11 @@ final class DeviceMotion {
   /// Gravity on the screen's axes, in units of full gravity: `(0, 1)` while the phone stands upright, and about
   /// `(0, 0)` while it lies flat. Without sensors, as on a simulator, it stays straight down.
   private(set) var gravity = CGVector(dx: 0, dy: 1)
+
+  /// The pull of the phone's own motion on the screen's axes, in units of full gravity. What an accelerometer reads,
+  /// gravity and this together, is what loose things in the phone feel: gravity while it's still, and nothing while
+  /// it falls freely.
+  private(set) var jolt = CGVector.zero
 
   private init() {}
 
@@ -68,6 +74,7 @@ final class DeviceMotion {
   private func receive(_ motion: CMDeviceMotion) {
     // Core Motion's y points to the top of the phone, and the screen's y points down.
     gravity = CGVector(dx: motion.gravity.x, dy: -motion.gravity.y)
+    jolt = CGVector(dx: motion.userAcceleration.x, dy: -motion.userAcceleration.y)
     let jolt = motion.userAcceleration
     let strength = (jolt.x * jolt.x + jolt.y * jolt.y + jolt.z * jolt.z).squareRoot()
     guard strength > Self.shakeThreshold, motion.timestamp - lastShake > Self.shakeCooldown else {

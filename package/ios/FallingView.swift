@@ -40,6 +40,11 @@ final class FallingView {
     }
   }
 
+  /// Whether `point`, in the window's coordinates, is on the view where it's drawn now.
+  func contains(_ point: CGPoint) -> Bool {
+    view.point(inside: view.convert(point, from: nil), with: nil)
+  }
+
   /// Puts back the transform the view had. Called inside an animation, it flies back.
   func returnToRest() {
     view.transform3D = restingTransform
