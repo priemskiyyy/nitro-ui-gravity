@@ -37,7 +37,14 @@ const SettingsRow: React.FunctionComponent<SettingsRowProps> = ({
   ref,
   onPress,
 }) => {
-  const tap = useTapGesture(onPress);
+  // The tap is on the row's icon and labels, beside its control rather than around it: on Android, a view's tap
+  // gesture sees every touch inside it and fires as well as its children's, so a switch's tap would press its row too.
+  // The labels are in the row, which is what a press acts on.
+  const tap = useTapGesture((labels) => {
+    if (labels.parent !== undefined) {
+      onPress(labels.parent);
+    }
+  });
 
   return (
     <View
@@ -55,7 +62,6 @@ const SettingsRow: React.FunctionComponent<SettingsRowProps> = ({
         cornerRadius: 16,
         boxShadow: SOFT_SHADOW,
       }}
-      gestureRecognizers={tap}
     >
       {screws === "BOTH" || screws === "LEFT" ? (
         <Screw side="LEFT" inset={SCREW_INSET} />
@@ -65,32 +71,43 @@ const SettingsRow: React.FunctionComponent<SettingsRowProps> = ({
       ) : null}
       <View
         layout={{
-          width: 30,
-          height: 30,
+          flex: 1,
+          alignSelf: "stretch",
+          flexDirection: "row",
           alignItems: "center",
-          justifyContent: "center",
+          gap: 12,
         }}
-        style={{
-          background: {
-            type: "linear-gradient",
-            colors: tint,
-            start: { x: 0, y: 0 },
-            end: { x: 1, y: 1 },
-          },
-          cornerRadius: 8,
-        }}
+        gestureRecognizers={tap}
       >
-        <Text fontSize={17}>{icon}</Text>
-      </View>
-      <View layout={{ flex: 1, gap: 1 }}>
-        <Text fontSize={16} fontWeight="semibold" color={COLORS.INK}>
-          {label}
-        </Text>
-        {detail === undefined ? null : (
-          <Text fontSize={12} color={COLORS.INK_SOFT}>
-            {detail}
+        <View
+          layout={{
+            width: 30,
+            height: 30,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          style={{
+            background: {
+              type: "linear-gradient",
+              colors: tint,
+              start: { x: 0, y: 0 },
+              end: { x: 1, y: 1 },
+            },
+            cornerRadius: 8,
+          }}
+        >
+          <Text fontSize={17}>{icon}</Text>
+        </View>
+        <View layout={{ flex: 1, gap: 1 }}>
+          <Text fontSize={16} fontWeight="semibold" color={COLORS.INK}>
+            {label}
           </Text>
-        )}
+          {detail === undefined ? null : (
+            <Text fontSize={12} color={COLORS.INK_SOFT}>
+              {detail}
+            </Text>
+          )}
+        </View>
       </View>
       {children}
     </View>
