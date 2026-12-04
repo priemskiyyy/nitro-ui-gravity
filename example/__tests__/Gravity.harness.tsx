@@ -471,9 +471,13 @@ describe("Fall.setBounciness", () => {
     const box = firstBox(scene);
     const fall = Gravity.drop([box]);
 
+    // Without its spin, the box lands flat. Turning, it lands on a corner on some screens' heights, and turns most of the
+    // bounce into spin: on a 923-point screen it rebounds half as high. It's watched long enough to see the bounce where
+    // long frames slow the fall down, as on an emulator drawing in software.
+    fall.steady();
     fall.setBounciness(0.9);
 
-    expect(await reboundOf(box, 1500)).toBeGreaterThan(2 * BOX_SIZE);
+    expect(await reboundOf(box, 2500)).toBeGreaterThan(2 * BOX_SIZE);
     await fall.restore();
   });
 
