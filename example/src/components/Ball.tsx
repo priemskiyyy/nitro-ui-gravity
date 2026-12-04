@@ -2,39 +2,35 @@ import type React from "react";
 import { View, type ViewRef } from "nitro-ui-renderer";
 import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 
-import { BALL_SIZE } from "constants/PLAYGROUND";
 import { useTapGesture } from "hooks/useTapGesture";
+import type { Position } from "types/Position";
 
 type BallProps = {
+  size: number;
   colors: [string, string];
-  left: number;
-  top: number;
+  position: Position;
   ref: React.Ref<ViewRef>;
-  onPress: (view: NativeView) => void;
+  /** What tapping the ball does. Without it, a tap does nothing. */
+  onPress?: (view: NativeView) => void;
 };
-
-const SHINE = BALL_SIZE * 0.3;
 
 // Round corners all the way, so it falls as a ball and rolls.
 const Ball: React.FunctionComponent<BallProps> = ({
+  size,
   colors,
-  left,
-  top,
+  position,
   ref,
   onPress,
 }) => {
-  const tap = useTapGesture(onPress);
+  const tap = useTapGesture((view) => {
+    onPress?.(view);
+  });
+  const shine = size * 0.3;
 
   return (
     <View
       ref={ref}
-      layout={{
-        position: "absolute",
-        left,
-        top,
-        width: BALL_SIZE,
-        height: BALL_SIZE,
-      }}
+      layout={{ position: "absolute", ...position, width: size, height: size }}
       style={{
         background: {
           type: "linear-gradient",
@@ -42,19 +38,19 @@ const Ball: React.FunctionComponent<BallProps> = ({
           start: { x: 0.2, y: 0 },
           end: { x: 0.8, y: 1 },
         },
-        cornerRadius: BALL_SIZE / 2,
+        cornerRadius: size / 2,
       }}
-      gestureRecognizers={tap}
+      gestureRecognizers={onPress === undefined ? [] : tap}
     >
       <View
         layout={{
           position: "absolute",
-          left: BALL_SIZE * 0.2,
-          top: BALL_SIZE * 0.16,
-          width: SHINE,
-          height: SHINE,
+          left: size * 0.2,
+          top: size * 0.16,
+          width: shine,
+          height: shine,
         }}
-        style={{ background: "#ffffffaa", cornerRadius: SHINE / 2 }}
+        style={{ background: "#ffffffaa", cornerRadius: shine / 2 }}
       />
     </View>
   );
