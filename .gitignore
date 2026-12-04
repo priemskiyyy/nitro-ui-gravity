@@ -6,3 +6,8 @@ example/ios/build/
 example/.agent-device*/
 .DS_Store
 package/android/libs/
+example/android/build/
+example/android/app/build/
+example/android/.gradle/
+example/android/.kotlin/
+example/android/local.properties
