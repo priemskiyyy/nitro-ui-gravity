@@ -7,7 +7,9 @@
 //! What pulls the views is the phone's gravity, scaled, plus the phone's own motion: shaking the phone throws the
 //! views about as it would throw things in a box. A finger can hold one view at a time, by a spring between the
 //! finger and the point it touched. A view can also hang from a pin, like a shelf from one screw, and a view pinned at
-//! two points holds still, like a shelf on two.
+//! two points holds still, like a shelf on two. Two views can be joined at a point, like links of a chain, and a view
+//! can be denser than the rest, so it shoves them aside. One view at a time can sit in a sling, which throws it when a
+//! finger pulls it back and lets go.
 //!
 //! A body takes its view's shape: a rectangle with the view's corners rounded, which is a ball for a round view
 //! and a capsule for a pill.
@@ -101,10 +103,18 @@ const BLACK_HOLE_DRAG: f32 = 4.0;
 /// end. Layout rounds sizes to the pixel, so a circle's radius can miss half its width by a fraction of a point.
 const ROUND_TOLERANCE: f32 = 0.5;
 
-/// How hard a pin resists a view turning on it, as the damping of a motor that holds the view's spin at nothing:
-/// the larger, the stiffer the pin. At this, a view swings past hanging once and comes to rest in about two
-/// seconds, as a shelf hanging from one screw would, instead of swinging for ever.
-const PIN_FRICTION: f32 = 10.0;
+/// How hard a pin or a joint resists turning, as the damping of a motor that holds the turn at nothing: the larger,
+/// the stiffer. At this, a view swings past hanging once and comes to rest in about two seconds, as a shelf hanging
+/// from one screw would, instead of swinging for ever.
+const HINGE_FRICTION: f32 = 10.0;
+
+/// How fast a sling throws a view, in metres per second for each metre it was pulled back: pulled back a metre and a
+/// half, about the height of a card, a view leaves at 18 metres a second.
+const SLING_STRENGTH: f32 = 12.0;
+
+/// How far a view must be pulled back from where it sat in the sling to be thrown, in metres. Let go any closer, it
+/// goes back into the sling, so a tap or a nudge doesn't fire it.
+const SLING_SLACK: f32 = 0.2;
 
 /// The smallest change of speed in one step, in metres per second, that counts as an impact. A view resting on
 /// another changes speed by a few centimetres per second each step, as gravity and the contact take turns.
@@ -158,12 +168,11 @@ pub enum Motion {
     Resting,
 }
 
-/// One view's body and collider, where its centre started, in metres, and the pins through it.
+/// One view's body and collider, and where its centre started, in metres.
 struct Body {
     handle: RigidBodyHandle,
     collider: ColliderHandle,
     start: Vector,
-    pins: Vec<ImpulseJointHandle>,
 }
 
 /// A view a finger holds: the point it touched, in the body's own coordinates, and where the finger is now, in
@@ -174,10 +183,18 @@ struct Grab {
     finger: Vector,
 }
 
+/// The view in the sling: where its centre sat, in metres, and the pin holding it there, which comes out while a finger
+/// pulls the view back.
+struct Sling {
+    body: RigidBodyHandle,
+    rest: Vector,
+    pin: Option<ImpulseJointHandle>,
+}
+
 /// The views of one fall, inside walls along the edges of the area they fall in.
 pub struct World {
     physics: PhysicsWorld,
-    /// The fixed body the walls belong to, which pins hold views to.
+    /// The fixed body the walls belong to, which pins join views to.
     walls: RigidBodyHandle,
     bodies: Vec<Body>,
     /// Time the caller has advanced by that no step has simulated yet, always less than one step.
@@ -194,6 +211,7 @@ pub struct World {
     /// How fast simulated time passes, as a share of real time.
     time_scale: f32,
     grab: Option<Grab>,
+    sling: Option<Sling>,
     /// Where a black hole is pulling views to, in metres, if anywhere.
     black_hole: Option<Vector>,
     /// Each body's velocity before a step. It's kept between steps, so measuring impacts allocates nothing.
@@ -233,6 +251,7 @@ impl World {
             bounciness: DEFAULT_BOUNCINESS,
             time_scale: 1.0,
             grab: None,
+            sling: None,
             black_hole: None,
             velocities: Vec::with_capacity(frames.len()),
             impact: 0.0,
@@ -326,6 +345,13 @@ impl World {
         assert!(finger.is_finite(), "a finger must be somewhere");
         self.release();
         let handle = self.bodies[index].handle;
+        // Pulling back the view in the sling stretches the band, so the pin holding it lets go.
+        if let Some(sling) = &mut self.sling
+            && sling.body == handle
+            && let Some(pin) = sling.pin.take()
+        {
+            self.physics.remove_impulse_joint(pin);
+        }
         let finger = finger / POINTS_PER_METRE;
         let body = &mut self.physics.bodies[handle];
         let anchor = body.position().inverse_transform_point(finger);
@@ -346,12 +372,14 @@ impl World {
         }
     }
 
-    /// Lets go of the view held, which keeps the speed it had: a quick drag throws it.
+    /// Lets go of the view held, which keeps the speed it had: a quick drag throws it. The view in the sling is thrown
+    /// by the sling instead.
     pub fn release(&mut self) {
         let Some(grab) = self.grab.take() else {
             return;
         };
         self.physics.bodies[grab.body].set_angular_damping(0.0);
+        self.shoot(grab.body);
     }
 
     /// Pushes every view away from `point`, in points: those near it fast, and those [`BLAST_RADIUS`] away half as
@@ -409,24 +437,99 @@ impl World {
         let point = point / POINTS_PER_METRE;
         let handle = self.bodies[index].handle;
         let anchor = self.physics.bodies[handle].position().inverse_transform_point(point);
-        // A motor holding the spin at nothing, but not hard, is the pin's friction.
-        let joint = RevoluteJointBuilder::new()
-            .local_anchor1(point)
-            .local_anchor2(anchor)
-            .motor_velocity(0.0, PIN_FRICTION);
-        let pin = self.physics.insert_impulse_joint(self.walls, handle, joint);
-        self.bodies[index].pins.push(pin);
+        self.physics
+            .insert_impulse_joint(self.walls, handle, hinge(point, anchor));
     }
 
-    /// Takes every pin out of the view at `index`, which falls again. A view without a pin stays as it is.
+    /// Joins the views at `first` and `second` where `point`, in points, is now, like a hinge: each swings round it
+    /// with the other, as links of a chain do, until [`World::unpin`] on either. The two no longer collide, so the
+    /// point can be where they overlap, and joined at two points, they hold together as one.
+    ///
+    /// # Panics
+    ///
+    /// If there's no view at either index, they're the same view, or `point` isn't finite.
+    pub fn join(&mut self, first: usize, second: usize, point: Vector) {
+        assert!(point.is_finite(), "a joint must be somewhere");
+        assert_ne!(first, second, "a view can't be joined to itself");
+        let point = point / POINTS_PER_METRE;
+        let [first, second] = [first, second].map(|index| self.bodies[index].handle);
+        let [first_anchor, second_anchor] =
+            [first, second].map(|handle| self.physics.bodies[handle].position().inverse_transform_point(point));
+        let joint = hinge(first_anchor, second_anchor).contacts_enabled(false);
+        self.physics.insert_impulse_joint(first, second, joint);
+    }
+
+    /// Takes every pin out of the view at `index`, and every joint between it and another view, so it falls free. A
+    /// view without either stays as it is.
     ///
     /// # Panics
     ///
     /// If there's no view at `index`.
     pub fn unpin(&mut self, index: usize) {
-        for pin in std::mem::take(&mut self.bodies[index].pins) {
+        let handle = self.bodies[index].handle;
+        let joints: Vec<_> = self
+            .physics
+            .impulse_joints_with(handle)
+            .map(|(_, _, joint, _)| joint)
+            .collect();
+        for joint in joints {
+            self.physics.remove_impulse_joint(joint);
+        }
+        // The pin holding the view in the sling is gone with the rest.
+        if self.sling.as_ref().is_some_and(|sling| sling.body == handle) {
+            self.sling = None;
+        }
+    }
+
+    /// Sets how heavy the view at `index` is for its size, as a share of the usual, where every view starts: at 10 it
+    /// shoves the others aside, and at 0.1 anything knocks it away. It changes what a view does to the others and they
+    /// to it, but not how fast it falls.
+    ///
+    /// # Panics
+    ///
+    /// If there's no view at `index`, or `density` isn't finite and more than 0.
+    pub fn set_density(&mut self, index: usize, density: f32) {
+        assert!(is_positive(density), "a density must be finite and more than 0");
+        self.physics.colliders[self.bodies[index].collider].set_density(density);
+    }
+
+    /// Stops every view where it is, without speed or spin, so a stack laid out to stand, like a tower of blocks,
+    /// stands until something knocks it. Views start a fall with a little spin each, which would topple it.
+    pub fn steady(&mut self) {
+        for body in &self.bodies {
+            let body = &mut self.physics.bodies[body.handle];
+            body.set_linvel(Vector::ZERO, false);
+            body.set_angvel(0.0, false);
+        }
+    }
+
+    /// Puts the view at `index` in the sling where it is now: it stays there, held by its centre, until a finger pulls
+    /// it back and lets go, and then it flies off the other way, faster the further it was pulled. There's one sling,
+    /// so a view in it already falls out.
+    ///
+    /// # Panics
+    ///
+    /// If there's no view at `index`.
+    pub fn sling(&mut self, index: usize) {
+        if let Some(Sling { pin: Some(pin), .. }) = self.sling.take() {
             self.physics.remove_impulse_joint(pin);
         }
+        let handle = self.bodies[index].handle;
+        let rest = self.physics.bodies[handle].translation();
+        let pin = self
+            .physics
+            .insert_impulse_joint(self.walls, handle, hinge(rest, Vector::ZERO));
+        self.sling = Some(Sling {
+            body: handle,
+            rest,
+            pin: Some(pin),
+        });
+    }
+
+    /// Whether a view is in the sling, waiting to be thrown.
+    #[must_use]
+    pub fn is_sling_loaded(&self) -> bool {
+        self.sling.is_some()
     }
 
     /// Simulates `seconds` more, in fixed steps, carrying any remainder over to the next advance.
@@ -498,6 +601,30 @@ impl World {
             }
             limit_speed(body);
         }
+    }
+
+    /// Throws `released`, if it's the view in the sling, the other way from where it was pulled, and empties the sling.
+    /// Pulled back less than [`SLING_SLACK`], it goes back into the sling instead.
+    fn shoot(&mut self, released: RigidBodyHandle) {
+        let Some(sling) = &mut self.sling else {
+            return;
+        };
+        if sling.body != released {
+            return;
+        }
+        let pull = sling.rest - self.physics.bodies[released].translation();
+        if pull.length() < SLING_SLACK {
+            let pin = self
+                .physics
+                .insert_impulse_joint(self.walls, released, hinge(sling.rest, Vector::ZERO));
+            sling.pin = Some(pin);
+            return;
+        }
+        self.sling = None;
+        let body = &mut self.physics.bodies[released];
+        body.set_linvel(pull * SLING_STRENGTH, true);
+        body.set_angvel(0.0, true);
+        limit_speed(body);
     }
 
     /// Pulls the view held towards the finger, by a critically damped spring between the finger and the point it
@@ -611,8 +738,16 @@ fn add_body(physics: &mut PhysicsWorld, frame: &Rect, spin: f32, bounciness: f32
         handle,
         collider,
         start,
-        pins: Vec::new(),
     }
+}
+
+/// A hinge between two bodies at `first_anchor` on the first and `second_anchor` on the second, in each one's own
+/// metres, with a motor that holds their turn at nothing, but not hard, as its friction.
+fn hinge(first_anchor: Vector, second_anchor: Vector) -> RevoluteJointBuilder {
+    RevoluteJointBuilder::new()
+        .local_anchor1(first_anchor)
+        .local_anchor2(second_anchor)
+        .motor_velocity(0.0, HINGE_FRICTION)
 }
 
 /// The shape of `frame` in metres, centred on its centre: a rectangle with its corners rounded, a capsule if it's

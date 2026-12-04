@@ -5,9 +5,11 @@ use std::ptr;
 use gravity_core::{
     GravityFrame, GravityImpact, GravityPose, GravityWorld, gravity_world_add, gravity_world_advance,
     gravity_world_attract, gravity_world_blast, gravity_world_create, gravity_world_destroy, gravity_world_drag,
-    gravity_world_grab, gravity_world_impact, gravity_world_pin, gravity_world_release, gravity_world_set_bounciness,
-    gravity_world_set_gravity, gravity_world_set_gravity_scale, gravity_world_set_jolt, gravity_world_set_time_scale,
-    gravity_world_stop_attracting, gravity_world_toss, gravity_world_unpin, gravity_world_write_poses,
+    gravity_world_grab, gravity_world_impact, gravity_world_is_sling_loaded, gravity_world_join, gravity_world_pin,
+    gravity_world_release, gravity_world_set_bounciness, gravity_world_set_density, gravity_world_set_gravity,
+    gravity_world_set_gravity_scale, gravity_world_set_jolt, gravity_world_set_time_scale, gravity_world_sling,
+    gravity_world_steady, gravity_world_stop_attracting, gravity_world_toss, gravity_world_unpin,
+    gravity_world_write_poses,
 };
 
 const WIDTH: f32 = 400.0;
@@ -99,6 +101,31 @@ impl World {
     fn unpin(&mut self, index: usize) {
         // SAFETY: the world is live and only this call uses it.
         unsafe { gravity_world_unpin(self.pointer, index) };
+    }
+
+    fn join(&mut self, first: usize, second: usize, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_join(self.pointer, first, second, x, y) };
+    }
+
+    fn set_density(&mut self, index: usize, density: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_set_density(self.pointer, index, density) };
+    }
+
+    fn steady(&mut self) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_steady(self.pointer) };
+    }
+
+    fn sling(&mut self, index: usize) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_sling(self.pointer, index) };
+    }
+
+    fn is_sling_loaded(&self) -> bool {
+        // SAFETY: the world is live and nothing changes it during the call.
+        unsafe { gravity_world_is_sling_loaded(self.pointer) }
     }
 
     fn set_time_scale(&mut self, scale: f32) {
@@ -799,4 +826,237 @@ fn a_view_pinned_through_its_centre_mid_fall_stops_where_the_pin_went_in() {
     assert!(falling.y > 50.0, "it hadn't fallen far yet");
     assert_near(pose.x, falling.x, 1.0);
     assert_near(pose.y, falling.y, 1.0);
+}
+
+/// A bar pinned 10 points in from its left end, and a box joined to it 10 points in from its right end, where the two
+/// overlap.
+fn chain() -> World {
+    let mut world = World::new(&[frame(100.0, 100.0, 200.0, 20.0), frame(280.0, 110.0, 40.0, 40.0)]);
+    world.pin(0, 110.0, 110.0);
+    world.join(1, 0, 290.0, 110.0);
+    world
+}
+
+#[test]
+fn a_view_joined_to_a_pinned_one_hangs_below_it() {
+    let mut world = chain();
+
+    world.run(10.0);
+
+    // The bar hangs from its pin, so the joint is 180 points below it, and the box's centre is 22 points straight
+    // below the joint, as far as it was from the joint to begin with.
+    let pose = world.poses()[1];
+    assert_near(pose.x, 110.0 - 300.0, 3.0);
+    assert_near(pose.y, 110.0 + 180.0 + 500_f32.sqrt() - 130.0, 3.0);
+}
+
+#[test]
+fn unpinning_a_joined_view_takes_it_off_the_view_it_hangs_from() {
+    let mut world = chain();
+    world.run(10.0);
+
+    world.unpin(1);
+    world.run(10.0);
+
+    let [bar, joined] = [world.poses()[0], world.poses()[1]];
+    assert!(joined.y > 600.0, "it's still hanging");
+    // The bar still hangs from its own pin, its centre 90 points below it.
+    assert_near(bar.x, 110.0 - 200.0, 3.0);
+    assert_near(bar.y, 110.0 + 90.0 - 110.0, 3.0);
+}
+
+#[test]
+fn views_joined_at_two_points_fall_as_one_without_pushing_each_other_apart() {
+    let mut world = World::new(&[frame(150.0, 150.0, 100.0, 40.0), frame(150.0, 150.0, 100.0, 40.0)]);
+    world.join(0, 1, 150.0, 170.0);
+    world.join(0, 1, 250.0, 170.0);
+
+    world.settle();
+
+    let [first, second] = [world.poses()[0], world.poses()[1]];
+    assert!(first.y > 500.0, "they never fell");
+    assert_near(second.x, first.x, 1.0);
+    assert_near(second.y, first.y, 1.0);
+    assert_near(second.angle, first.angle, 0.02);
+}
+
+/// A seesaw pinned through its middle, with a box near the pivot on its right and another far out on its left.
+fn seesaw() -> World {
+    let mut world = World::new(&[
+        frame(50.0, 400.0, 300.0, 20.0),
+        frame(230.0, 360.0, 40.0, 40.0),
+        frame(70.0, 360.0, 40.0, 40.0),
+    ]);
+    world.pin(0, 200.0, 410.0);
+    world
+}
+
+#[test]
+fn views_as_dense_as_each_other_tip_a_seesaw_towards_the_one_further_out() {
+    let mut world = seesaw();
+
+    world.run(1.0);
+
+    assert!(world.poses()[0].angle < -0.2, "it didn't tip to the left");
+}
+
+#[test]
+fn a_dense_view_outweighs_a_light_one_further_out() {
+    let mut world = seesaw();
+
+    world.set_density(1, 10.0);
+    world.run(1.0);
+
+    assert!(world.poses()[0].angle > 0.2, "it didn't tip to the right");
+}
+
+/// A view in mid-air, which starts turning with the spin every view starts with.
+fn falling_view() -> World {
+    World::new(&[frame(150.0, 100.0, 100.0, 40.0)])
+}
+
+#[test]
+fn a_view_turns_as_it_falls_with_the_spin_it_starts_with() {
+    let mut world = falling_view();
+
+    world.run(0.3);
+
+    assert!(world.poses()[0].angle.abs() > 0.03, "it didn't turn");
+}
+
+#[test]
+fn a_steadied_view_falls_without_turning() {
+    let mut world = falling_view();
+
+    world.steady();
+    world.run(0.3);
+
+    assert_near(world.poses()[0].angle, 0.0, 0.001);
+}
+
+#[test]
+fn steadying_a_tossed_view_takes_its_speed_away() {
+    let mut world = falling_view();
+    world.toss();
+
+    world.steady();
+    world.run(0.1);
+
+    assert!(world.poses()[0].y > 0.0, "it flew up");
+}
+
+/// A 40-point box in a sling, with its centre at (180, 420), far enough from the walls to be pulled back a long way.
+fn slung_view() -> World {
+    let mut world = World::new(&[frame(160.0, 400.0, 40.0, 40.0)]);
+    world.sling(0);
+    world
+}
+
+/// Pulls the slung view's centre back by `(x, y)` points, waits for it to get there, and lets go.
+fn pull_and_let_go(world: &mut World, x: f32, y: f32) {
+    world.grab(0, 180.0, 420.0);
+    world.drag(180.0 + x, 420.0 + y);
+    world.run(0.5);
+    world.release();
+}
+
+#[test]
+fn a_slung_view_stays_where_it_sat() {
+    let mut world = slung_view();
+
+    world.run(2.0);
+
+    let pose = world.poses()[0];
+    assert_near(pose.x, 0.0, 1.0);
+    assert_near(pose.y, 0.0, 1.0);
+    assert!(world.is_sling_loaded());
+}
+
+#[test]
+fn a_slung_view_pulled_back_and_let_go_flies_off_the_other_way() {
+    let mut world = slung_view();
+
+    pull_and_let_go(&mut world, -60.0, 60.0);
+    world.run(0.15);
+
+    // Pulled down to the left, it flies up to the right, past where it sat.
+    let pose = world.poses()[0];
+    assert!(pose.x > 20.0, "it didn't fly right: {pose:?}");
+    assert!(pose.y < 20.0, "it didn't fly up: {pose:?}");
+    assert!(!world.is_sling_loaded());
+}
+
+#[test]
+fn pulling_a_sling_back_further_throws_a_view_faster() {
+    let flight = |pull: f32| {
+        let mut world = slung_view();
+        pull_and_let_go(&mut world, -pull, 0.0);
+        let start = world.poses()[0].x;
+        world.run(0.1);
+        world.poses()[0].x - start
+    };
+
+    let [short, long] = [flight(40.0), flight(100.0)];
+
+    assert!(short > 10.0, "a short pull threw it nowhere: {short}");
+    assert!(long > short * 2.0, "a long pull threw it {long}, a short one {short}");
+}
+
+#[test]
+fn a_slung_view_let_go_near_where_it_sat_goes_back_into_the_sling() {
+    let mut world = slung_view();
+
+    pull_and_let_go(&mut world, -5.0, 3.0);
+    world.run(2.0);
+
+    let pose = world.poses()[0];
+    assert_near(pose.x, 0.0, 1.0);
+    assert_near(pose.y, 0.0, 1.0);
+    assert!(world.is_sling_loaded());
+}
+
+#[test]
+fn a_sling_throws_only_once() {
+    let mut world = slung_view();
+    pull_and_let_go(&mut world, -60.0, 0.0);
+    world.settle();
+    let landed = world.poses()[0];
+
+    // Held where it landed and pulled back as far again, it's only let go, not thrown.
+    let centre = (180.0 + landed.x, 420.0 + landed.y);
+    world.grab(0, centre.0, centre.1);
+    world.drag(centre.0 - 60.0, centre.1);
+    world.run(0.5);
+    world.release();
+    let held = world.poses()[0];
+    world.run(0.1);
+
+    // Thrown, it would fly back up towards where it sat in the sling; let go, it just falls.
+    let pose = world.poses()[0];
+    assert!(pose.y > held.y, "it was thrown up");
+    assert!((pose.x - held.x).abs() < 5.0, "it was thrown sideways");
+}
+
+#[test]
+fn unpinning_a_slung_view_lets_it_fall_out_of_the_sling() {
+    let mut world = slung_view();
+
+    world.unpin(0);
+    world.settle();
+
+    assert!(world.poses()[0].y > 300.0, "it's still in the sling");
+    assert!(!world.is_sling_loaded());
+}
+
+#[test]
+fn slinging_another_view_lets_the_first_one_fall() {
+    let mut world = World::new(&[frame(60.0, 400.0, 40.0, 40.0), frame(260.0, 400.0, 40.0, 40.0)]);
+    world.sling(0);
+
+    world.sling(1);
+    world.settle();
+
+    let [first, second] = [world.poses()[0], world.poses()[1]];
+    assert!(first.y > 300.0, "the first is still in the sling");
+    assert_near(second.y, 0.0, 1.0);
 }
