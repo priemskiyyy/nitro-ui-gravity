@@ -9,6 +9,12 @@ Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its vi
 
 ## Using it
 
+```sh
+pnpm add nitro-ui-gravity
+```
+
+Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The package comes with the Rust library prebuilt for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, so an app needs no Rust.
+
 ```tsx
 import { Gravity } from "nitro-ui-gravity";
 
@@ -95,13 +101,13 @@ The views stay real views while they fall. Physics moves them through their tran
 
 ## What's here
 
-| Path             |                                                                                                            |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/`, `tests/` | The Rust crate: the world (`world.rs`) and its C functions (`abi.rs`), tested through those functions.     |
-| `include/`       | The C header and module map that Swift imports as `GravityCore`.                                           |
-| `package/`       | The Nitro module: its TypeScript spec (`src/`), the Swift that implements it (`ios/`) and `Package.swift`. |
-| `example/`       | The demo app, and the module's tests, which run inside it (`__tests__/`).                                  |
-| `scripts/`       | `build-ios.sh` builds the crate into `package/Frameworks/GravityCore.xcframework`.                         |
+| Path             |                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`, `tests/` | The Rust crate: the world (`world.rs`) and its C functions (`abi.rs`), tested through those functions.                                      |
+| `include/`       | The C header and module map that Swift imports as `GravityCore`.                                                                            |
+| `package/`       | The Nitro module: its TypeScript spec (`src/`), the Swift that implements it (`ios/`) and `Package.swift`.                                  |
+| `example/`       | The demo app, and the module's tests, which run inside it (`__tests__/`).                                                                   |
+| `scripts/`       | `build-ios.sh` builds the crate into `package/Frameworks/GravityCore.xcframework`, and `third-party-notices.mjs` lists the crates it links. |
 
 ## Build and test
 
@@ -121,7 +127,7 @@ pnpm test --device <UDID>      # the module's tests, inside the demo on that sim
 pnpm device <team ID>          # a Release build on the iPhone connected by cable
 ```
 
-`xcrun simctl list devices` lists simulators with their UDIDs, and the team ID is in Xcode under Settings, Accounts.
+`xcrun simctl list devices` lists simulators with their UDIDs, and the team ID is in Xcode under Settings, Accounts. To publish, `npm pack` in `package/` builds the xcframework first. After changing Cargo.lock, `node scripts/third-party-notices.mjs` writes the package's notices again.
 
 ## License
 

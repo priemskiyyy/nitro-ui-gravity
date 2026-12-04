@@ -1,21 +1,51 @@
 {
   "name": "nitro-ui-gravity",
   "version": "0.1.0",
-  "private": true,
-  "description": "Drop NitroUI views under real physics: Rapier in Rust, steered by tilting the phone",
+  "description": "NitroUI views that fall under real physics, with Rapier in Rust: an experiment for iOS",
+  "keywords": [
+    "nitro-ui",
+    "physics",
+    "rapier",
+    "rust",
+    "gravity",
+    "ios"
+  ],
+  "homepage": "https://github.com/priemskiyyy/nitro-ui-gravity#readme",
+  "bugs": {
+    "url": "https://github.com/priemskiyyy/nitro-ui-gravity/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/priemskiyyy/nitro-ui-gravity.git",
+    "directory": "package"
+  },
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
   },
   "imports": {
     "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
   },
+  "files": [
+    "Package.swift",
+    "nitro.json",
+    "ios",
+    "src",
+    "Frameworks/GravityCore.xcframework",
+    "README.md",
+    "THIRD-PARTY-NOTICES.md"
+  ],
   "dependencies": {
     "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8",
     "nitro-ui-renderer": "0.3.0"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "../scripts/build-ios.sh && cp ../LICENSE LICENSE"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
