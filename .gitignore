@@ -5,3 +5,4 @@ package/Frameworks/
 example/ios/build/
 example/.agent-device*/
 .DS_Store
+package/android/libs/

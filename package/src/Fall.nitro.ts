@@ -1,4 +1,4 @@
-import { type HybridObject, iOS } from "nitro-core";
+import { Android, type HybridObject, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
 /**
@@ -15,6 +15,7 @@ import type { View } from "nitro-ui-renderer/hybrids";
  * A fall keeps itself alive until it's restored, so its views are never left lying where they fell.
  */
 @iOS({ language: "swift", implementation: { className: "HybridFall" } })
+@Android({ language: "kotlin", implementation: { className: "HybridFall" } })
 export declare class Fall extends HybridObject {
   /**
    * Drops more views into this fall. They fall from where they are, land on the views already down, and fly back
