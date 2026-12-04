@@ -10,8 +10,7 @@ final class PhysicsWorld {
   private let world: OpaquePointer
 
   /// A world `size` points large, with a body for each of `frames`, in the same coordinates.
-  init(size: CGSize, frames: [CGRect]) {
-    let frames = frames.map(GravityFrame.init)
+  init(size: CGSize, frames: [GravityFrame]) {
     world = frames.withUnsafeBufferPointer { frames in
       gravity_world_create(Float(size.width), Float(size.height), frames.baseAddress, frames.count)
     }
@@ -42,8 +41,7 @@ final class PhysicsWorld {
   }
 
   /// Adds a body for each of `frames`, in the world's coordinates. Their poses come after the others'.
-  func add(frames: [CGRect]) {
-    let frames = frames.map(GravityFrame.init)
+  func add(frames: [GravityFrame]) {
     frames.withUnsafeBufferPointer { frames in
       gravity_world_add(world, frames.baseAddress, frames.count)
     }
@@ -82,6 +80,16 @@ final class PhysicsWorld {
   /// Takes the black hole away.
   func stopAttracting() {
     gravity_world_stop_attracting(world)
+  }
+
+  /// Pins the view at `index` where `point` is now, so it swings round the pin and hangs from it.
+  func pin(viewAt index: Int, at point: CGPoint) {
+    gravity_world_pin(world, index, Float(point.x), Float(point.y))
+  }
+
+  /// Takes the pin out of the view at `index`, if it has one.
+  func unpin(viewAt index: Int) {
+    gravity_world_unpin(world, index)
   }
 
   /// Sets how fast time passes in the world, as a share of real time, more than 0 and at most 1.

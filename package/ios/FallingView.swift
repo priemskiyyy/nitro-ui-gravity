@@ -1,10 +1,13 @@
 internal import GravityCore
+internal import NitroUIRenderer
 internal import QuartzCore
 internal import UIKit
 
 /// A view while it falls, and what it had before, to give back when it lands where it started.
 final class FallingView {
   let view: UIView
+  /// The radius NitroUI was asked to round the view's corners by, which may be more than half its shorter side.
+  private let cornerRadius: CGFloat
   /// The view's transform when it was dropped. NitroUI sets one for styles such as a scale, and it's kept.
   private let restingTransform: CATransform3D
   private let restingZPosition: CGFloat
@@ -14,12 +17,21 @@ final class FallingView {
   private var pose = GravityPose()
   private var drawnCenter: CGPoint
 
-  init(_ view: UIView) {
+  init(_ spec: any HybridViewSpec) {
+    let view: UIView = spec.view
     self.view = view
+    cornerRadius = spec.cornerRadius
     restingTransform = view.transform3D
     restingZPosition = view.layer.zPosition
     droppedCenter = view.center
     drawnCenter = view.center
+  }
+
+  /// Where the view is in `window` and how round its corners are, for its body. A radius that isn't a finite number,
+  /// 0 or more, gives it square corners.
+  func frame(in window: UIWindow) -> GravityFrame {
+    let radius = cornerRadius.isFinite ? max(0, cornerRadius) : 0
+    return GravityFrame(view.convert(view.bounds, to: window), cornerRadius: radius)
   }
 
   /// Draws the view above its siblings that don't fall, so it passes in front of them.

@@ -5,9 +5,9 @@ use std::ptr;
 use gravity_core::{
     GravityFrame, GravityImpact, GravityPose, GravityWorld, gravity_world_add, gravity_world_advance,
     gravity_world_attract, gravity_world_blast, gravity_world_create, gravity_world_destroy, gravity_world_drag,
-    gravity_world_grab, gravity_world_impact, gravity_world_release, gravity_world_set_bounciness,
+    gravity_world_grab, gravity_world_impact, gravity_world_pin, gravity_world_release, gravity_world_set_bounciness,
     gravity_world_set_gravity, gravity_world_set_gravity_scale, gravity_world_set_jolt, gravity_world_set_time_scale,
-    gravity_world_stop_attracting, gravity_world_toss, gravity_world_write_poses,
+    gravity_world_stop_attracting, gravity_world_toss, gravity_world_unpin, gravity_world_write_poses,
 };
 
 const WIDTH: f32 = 400.0;
@@ -91,6 +91,16 @@ impl World {
         unsafe { gravity_world_stop_attracting(self.pointer) };
     }
 
+    fn pin(&mut self, index: usize, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_pin(self.pointer, index, x, y) };
+    }
+
+    fn unpin(&mut self, index: usize) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_unpin(self.pointer, index) };
+    }
+
     fn set_time_scale(&mut self, scale: f32) {
         // SAFETY: the world is live and only this call uses it.
         unsafe { gravity_world_set_time_scale(self.pointer, scale) };
@@ -138,7 +148,17 @@ impl Drop for World {
 }
 
 fn frame(x: f32, y: f32, width: f32, height: f32) -> GravityFrame {
-    GravityFrame { x, y, width, height }
+    rounded(x, y, width, height, 0.0)
+}
+
+fn rounded(x: f32, y: f32, width: f32, height: f32, corner_radius: f32) -> GravityFrame {
+    GravityFrame {
+        x,
+        y,
+        width,
+        height,
+        corner_radius,
+    }
 }
 
 /// A grid of `count` small views across the top half of the screen, like the tiles of a home screen.
@@ -615,4 +635,168 @@ fn views_fall_again_once_the_black_hole_goes() {
     world.settle();
 
     assert_near(world.poses()[0].y, resting.y, 1.0);
+}
+
+/// How far a view lying on the floor rolls in three seconds once the phone tilts a little to the right: about 24
+/// degrees, short of where a square view would slide or tip over.
+fn distance_rolled(view: GravityFrame) -> f32 {
+    let mut world = World::new(&[view]);
+    world.settle();
+
+    world.set_gravity(0.45, 1.0);
+    world.run(3.0);
+
+    world.poses()[0].x
+}
+
+#[test]
+fn a_square_view_stays_put_on_a_slight_tilt() {
+    assert_near(distance_rolled(frame(170.0, 740.0, 60.0, 60.0)), 0.0, 2.0);
+}
+
+#[test]
+fn a_round_view_rolls_down_a_slight_tilt() {
+    assert!(
+        distance_rolled(rounded(170.0, 740.0, 60.0, 60.0, 30.0)) > 100.0,
+        "it stayed put"
+    );
+}
+
+#[test]
+fn a_view_with_very_rounded_corners_tumbles_down_a_slight_tilt() {
+    // Its flat bottom is 20 points wide, and its centre 30 points up, so a tilt past a third tips it over.
+    assert!(
+        distance_rolled(rounded(170.0, 740.0, 60.0, 60.0, 20.0)) > 100.0,
+        "it stayed put"
+    );
+}
+
+#[test]
+fn a_view_with_slightly_rounded_corners_stays_put_like_a_square_one() {
+    assert_near(distance_rolled(rounded(170.0, 740.0, 60.0, 60.0, 5.0)), 0.0, 2.0);
+}
+
+#[test]
+fn a_corner_radius_past_half_the_view_makes_it_round() {
+    assert!(
+        distance_rolled(rounded(170.0, 740.0, 60.0, 60.0, 999.0)) > 100.0,
+        "it stayed put"
+    );
+}
+
+/// How far a tall view standing on its end, 40 points wide and 120 tall, has turned after three seconds.
+fn turn_of_tall_view(corner_radius: f32) -> f32 {
+    let mut world = World::new(&[rounded(180.0, 680.0, 40.0, 120.0, corner_radius)]);
+
+    world.run(3.0);
+
+    world.poses()[0].angle.abs()
+}
+
+#[test]
+fn a_tall_box_stands_on_its_end() {
+    assert!(turn_of_tall_view(0.0) < 0.1, "it fell over");
+}
+
+#[test]
+fn a_tall_pill_topples_off_its_round_end() {
+    assert_near(turn_of_tall_view(20.0), std::f32::consts::FRAC_PI_2, 0.1);
+}
+
+/// A view 200 points wide and 40 tall, with its centre at (200, 120), pinned 10 points from its left end.
+fn pinned_view() -> World {
+    let mut world = World::new(&[frame(100.0, 100.0, 200.0, 40.0)]);
+    world.pin(0, 110.0, 120.0);
+    world
+}
+
+#[test]
+fn a_pinned_view_swings_down_and_comes_to_rest_hanging_from_its_pin() {
+    let mut world = pinned_view();
+
+    world.run(8.0);
+
+    // Turned a quarter clockwise, with its centre 90 points straight below the pin.
+    let pose = world.poses()[0];
+    assert_near(pose.x, -90.0, 2.0);
+    assert_near(pose.y, 90.0, 2.0);
+    assert_near(pose.angle, std::f32::consts::FRAC_PI_2, 0.05);
+}
+
+#[test]
+fn a_view_pinned_at_two_points_holds_still_whatever_hits_it() {
+    let mut world = pinned_view();
+
+    world.pin(0, 290.0, 120.0);
+    world.blast(200.0, 200.0);
+    world.run(2.0);
+
+    let pose = world.poses()[0];
+    assert_near(pose.x, 0.0, 1.0);
+    assert_near(pose.y, 0.0, 1.0);
+    assert_near(pose.angle, 0.0, 0.01);
+}
+
+#[test]
+fn unpinning_takes_every_pin_out() {
+    let mut world = pinned_view();
+    world.pin(0, 290.0, 120.0);
+
+    world.unpin(0);
+    world.settle();
+
+    assert!(world.poses()[0].y > 600.0, "it's still hanging");
+}
+
+#[test]
+fn an_unpinned_view_falls_to_the_floor() {
+    let mut world = pinned_view();
+    world.run(2.0);
+
+    world.unpin(0);
+    world.settle();
+
+    assert!(world.poses()[0].y > 600.0, "it's still hanging");
+}
+
+#[test]
+fn unpinning_a_view_without_a_pin_leaves_it_as_it_is() {
+    let mut world = pinned_view();
+    world.unpin(0);
+    world.unpin(0);
+
+    world.settle();
+
+    assert!(world.poses()[0].y > 600.0, "it's still hanging");
+}
+
+#[test]
+fn a_finger_can_swing_a_pinned_view_round_its_pin() {
+    let mut world = pinned_view();
+    world.run(8.0);
+
+    // Hanging down, it's held at its far end and lifted up and over to the right of the pin.
+    world.grab(0, 110.0, 300.0);
+    world.drag(300.0, 120.0);
+    world.run(2.0);
+
+    // Its centre stays 90 points from the pin, out to the right of it now.
+    let pose = world.poses()[0];
+    assert_near(pose.x, 0.0, 6.0);
+    assert_near(pose.y, 0.0, 6.0);
+}
+
+#[test]
+fn a_view_pinned_through_its_centre_mid_fall_stops_where_the_pin_went_in() {
+    let mut world = World::new(&[frame(100.0, 100.0, 200.0, 40.0)]);
+    world.run(0.3);
+    let falling = world.poses()[0];
+
+    world.pin(0, 200.0 + falling.x, 120.0 + falling.y);
+    world.run(2.0);
+
+    let pose = world.poses()[0];
+    assert!(falling.y > 50.0, "it hadn't fallen far yet");
+    assert_near(pose.x, falling.x, 1.0);
+    assert_near(pose.y, falling.y, 1.0);
 }

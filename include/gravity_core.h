@@ -16,12 +16,14 @@ extern "C" {
 /// The physics of one fall, opaque to C.
 typedef struct GravityWorld GravityWorld;
 
-/// A view's frame when the fall begins, in points, with its origin at the top left.
+/// A view's frame when the fall begins, in points, with its origin at the top left, and the radius of its corners:
+/// 0 for square ones. A radius past half the shorter side counts as half of it.
 typedef struct GravityFrame {
   float x;
   float y;
   float width;
   float height;
+  float corner_radius;
 } GravityFrame;
 
 /// Where a view has gone since the fall began: how far its centre moved, in points, and how far it turned, in
@@ -40,7 +42,8 @@ typedef struct GravityImpact {
 } GravityImpact;
 
 /// Creates a world `width` by `height` points, with a body for each of the `count` frames at `frames`, and gravity
-/// pulling straight down. Sizes must be finite and positive and origins finite, or the process aborts.
+/// pulling straight down. Each body takes its frame's shape, with rounded corners. Sizes must be finite and positive,
+/// origins finite, and corner radii finite and 0 or more, or the process aborts.
 GravityWorld *_Nonnull gravity_world_create(float width, float height, const GravityFrame *_Nullable frames,
                                             size_t count);
 
@@ -83,6 +86,13 @@ void gravity_world_attract(GravityWorld *_Nonnull world, float x, float y);
 
 /// Takes the black hole away, and the views fall again.
 void gravity_world_stop_attracting(GravityWorld *_Nonnull world);
+
+/// Pins the view at `index` where the point (x, y), in points, is now, so it swings round the pin and hangs from it.
+/// A view pinned already gets another pin, and pinned at two points, it holds still.
+void gravity_world_pin(GravityWorld *_Nonnull world, size_t index, float x, float y);
+
+/// Takes every pin out of the view at `index`, which falls again. A view without a pin stays as it is.
+void gravity_world_unpin(GravityWorld *_Nonnull world, size_t index);
 
 /// Sets how fast time passes in the world, as a share of real time, more than 0 and at most 1, or the process aborts.
 void gravity_world_set_time_scale(GravityWorld *_Nonnull world, float scale);

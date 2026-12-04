@@ -6,7 +6,11 @@
 //!
 //! What pulls the views is the phone's gravity, scaled, plus the phone's own motion: shaking the phone throws the
 //! views about as it would throw things in a box. A finger can hold one view at a time, by a spring between the
-//! finger and the point it touched.
+//! finger and the point it touched. A view can also hang from a pin, like a shelf from one screw, and a view pinned at
+//! two points holds still, like a shelf on two.
+//!
+//! A body takes its view's shape: a rectangle with the view's corners rounded, which is a ball for a round view
+//! and a capsule for a pill.
 
 use rapier2d::prelude::*;
 
@@ -93,6 +97,15 @@ const BLACK_HOLE_SWIRL: f32 = 0.3;
 /// they'd spiral out.
 const BLACK_HOLE_DRAG: f32 = 4.0;
 
+/// How closely, in points, a corner's radius must match half a side for that side to count as round from end to
+/// end. Layout rounds sizes to the pixel, so a circle's radius can miss half its width by a fraction of a point.
+const ROUND_TOLERANCE: f32 = 0.5;
+
+/// How hard a pin resists a view turning on it, as the damping of a motor that holds the view's spin at nothing:
+/// the larger, the stiffer the pin. At this, a view swings past hanging once and comes to rest in about two
+/// seconds, as a shelf hanging from one screw would, instead of swinging for ever.
+const PIN_FRICTION: f32 = 10.0;
+
 /// The smallest change of speed in one step, in metres per second, that counts as an impact. A view resting on
 /// another changes speed by a few centimetres per second each step, as gravity and the contact take turns.
 const IMPACT_THRESHOLD: f32 = 1.0;
@@ -109,6 +122,9 @@ pub struct Rect {
     pub width: f32,
     /// The height, finite and positive.
     pub height: f32,
+    /// The radius of every corner, finite and not negative: 0 for square corners. A radius past half the shorter
+    /// side counts as half of it, which rounds that side from end to end.
+    pub corner_radius: f32,
 }
 
 /// Where a view has gone since the fall began: how far its centre moved, in points, and how far it turned, in
@@ -142,11 +158,12 @@ pub enum Motion {
     Resting,
 }
 
-/// One view's body and collider, and where its centre started, in metres.
+/// One view's body and collider, where its centre started, in metres, and the pins through it.
 struct Body {
     handle: RigidBodyHandle,
     collider: ColliderHandle,
     start: Vector,
+    pins: Vec<ImpulseJointHandle>,
 }
 
 /// A view a finger holds: the point it touched, in the body's own coordinates, and where the finger is now, in
@@ -160,6 +177,8 @@ struct Grab {
 /// The views of one fall, inside walls along the edges of the area they fall in.
 pub struct World {
     physics: PhysicsWorld,
+    /// The fixed body the walls belong to, which pins hold views to.
+    walls: RigidBodyHandle,
     bodies: Vec<Body>,
     /// Time the caller has advanced by that no step has simulated yet, always less than one step.
     unsimulated: f32,
@@ -190,8 +209,9 @@ impl World {
     ///
     /// # Panics
     ///
-    /// If `bounds` or a frame has a size that isn't finite and positive, or a frame's origin isn't finite. The
-    /// Swift side checks views before they get here, so this is a bug, not an input to recover from.
+    /// If `bounds` or a frame has a size that isn't finite and positive, a frame's origin isn't finite, or its
+    /// corner radius is negative or isn't finite. The Swift side checks views before they get here, so this is a
+    /// bug, not an input to recover from.
     pub fn new(width: f32, height: f32, frames: &[Rect]) -> Self {
         assert!(
             is_positive(width) && is_positive(height),
@@ -200,9 +220,10 @@ impl World {
         let mut physics = PhysicsWorld::new();
         physics.gravity = Vector::Y * GRAVITY;
         physics.integration_parameters.dt = STEP;
-        add_walls(&mut physics, width / POINTS_PER_METRE, height / POINTS_PER_METRE);
+        let walls = add_walls(&mut physics, width / POINTS_PER_METRE, height / POINTS_PER_METRE);
         let mut world = Self {
             physics,
+            walls,
             bodies: Vec::with_capacity(frames.len()),
             unsimulated: 0.0,
             gravity: Vector::Y,
@@ -225,7 +246,7 @@ impl World {
     ///
     /// # Panics
     ///
-    /// As [`World::new`] does, for a frame without a size or a place.
+    /// As [`World::new`] does, for a frame without a size, a place or a corner radius.
     pub fn add(&mut self, frames: &[Rect]) {
         // The spins carry on from the views already here, so a view added next to one doesn't spin like it.
         let spins = spins().skip(self.bodies.len());
@@ -376,6 +397,38 @@ impl World {
         self.black_hole = None;
     }
 
+    /// Pins the view at `index` where `point`, in points, is now, as a screw through it there would: the view swings
+    /// round the pin and hangs from it, until [`World::unpin`]. The point is usually on the view, but needn't be. A
+    /// view pinned already gets another pin, and pinned at two points, it holds still.
+    ///
+    /// # Panics
+    ///
+    /// If there's no view at `index`, or `point` isn't finite.
+    pub fn pin(&mut self, index: usize, point: Vector) {
+        assert!(point.is_finite(), "a pin must be somewhere");
+        let point = point / POINTS_PER_METRE;
+        let handle = self.bodies[index].handle;
+        let anchor = self.physics.bodies[handle].position().inverse_transform_point(point);
+        // A motor holding the spin at nothing, but not hard, is the pin's friction.
+        let joint = RevoluteJointBuilder::new()
+            .local_anchor1(point)
+            .local_anchor2(anchor)
+            .motor_velocity(0.0, PIN_FRICTION);
+        let pin = self.physics.insert_impulse_joint(self.walls, handle, joint);
+        self.bodies[index].pins.push(pin);
+    }
+
+    /// Takes every pin out of the view at `index`, which falls again. A view without a pin stays as it is.
+    ///
+    /// # Panics
+    ///
+    /// If there's no view at `index`.
+    pub fn unpin(&mut self, index: usize) {
+        for pin in std::mem::take(&mut self.bodies[index].pins) {
+            self.physics.remove_impulse_joint(pin);
+        }
+    }
+
     /// Simulates `seconds` more, in fixed steps, carrying any remainder over to the next advance.
     ///
     /// # Panics
@@ -512,8 +565,9 @@ fn is_positive(value: f32) -> bool {
     value.is_finite() && value > 0.0
 }
 
-/// Adds the four walls, just outside the area from `(0, 0)` to `(width, height)` in metres, as one fixed body.
-fn add_walls(physics: &mut PhysicsWorld, width: f32, height: f32) {
+/// Adds the four walls, just outside the area from `(0, 0)` to `(width, height)` in metres, as one fixed body, and
+/// returns that body.
+fn add_walls(physics: &mut PhysicsWorld, width: f32, height: f32) -> RigidBodyHandle {
     let walls = physics.insert_body(RigidBodyBuilder::fixed());
     let half = WALL_THICKNESS / 2.0;
     let across = ColliderBuilder::cuboid(width / 2.0 + WALL_THICKNESS, half);
@@ -527,25 +581,28 @@ fn add_walls(physics: &mut PhysicsWorld, width: f32, height: f32) {
     for side in sides {
         physics.insert_collider(side.friction(FRICTION), Some(walls));
     }
+    walls
 }
 
-/// Adds a box the size of `frame`, at its place, starting to spin at `spin` radians per second.
+/// Adds a body the shape of `frame`, at its place, starting to spin at `spin` radians per second.
 fn add_body(physics: &mut PhysicsWorld, frame: &Rect, spin: f32, bounciness: f32) -> Body {
     assert!(
         is_positive(frame.width) && is_positive(frame.height),
         "a view must have a size"
     );
     assert!(frame.x.is_finite() && frame.y.is_finite(), "a view must have a place");
+    assert!(
+        frame.corner_radius.is_finite() && frame.corner_radius >= 0.0,
+        "a view's corners must be rounded by a finite radius, 0 or more"
+    );
     let start = Vector::new(frame.x + frame.width / 2.0, frame.y + frame.height / 2.0) / POINTS_PER_METRE;
     // Continuous collision detection stops a view flung hard from passing through another between two steps.
     let body = RigidBodyBuilder::dynamic()
         .translation(start)
         .angvel(spin)
         .ccd_enabled(true);
-    let half_width = frame.width / 2.0 / POINTS_PER_METRE;
-    let half_height = frame.height / 2.0 / POINTS_PER_METRE;
     // The walls don't bounce, so a view's own bounciness decides, and not the average of the two.
-    let collider = ColliderBuilder::cuboid(half_width, half_height)
+    let collider = ColliderBuilder::new(shape_of(frame))
         .restitution(bounciness)
         .restitution_combine_rule(CoefficientCombineRule::Max)
         .friction(FRICTION);
@@ -554,7 +611,34 @@ fn add_body(physics: &mut PhysicsWorld, frame: &Rect, spin: f32, bounciness: f32
         handle,
         collider,
         start,
+        pins: Vec::new(),
     }
+}
+
+/// The shape of `frame` in metres, centred on its centre: a rectangle with its corners rounded, a capsule if it's
+/// round from end to end along one side, and a ball if it's round all over. Rounded rectangles get as thin as
+/// capsules and balls, but they work harder in every step, and a flat side that's no length at all can make
+/// contacts flicker.
+fn shape_of(frame: &Rect) -> SharedShape {
+    let half_width = frame.width / 2.0;
+    let half_height = frame.height / 2.0;
+    let radius = frame.corner_radius.min(half_width).min(half_height);
+    let is_round_across = radius > half_height - ROUND_TOLERANCE;
+    let is_round_down = radius > half_width - ROUND_TOLERANCE;
+    let [half_width, half_height, radius] = [half_width, half_height, radius].map(|points| points / POINTS_PER_METRE);
+    if is_round_across && is_round_down {
+        return SharedShape::ball(radius);
+    }
+    if is_round_across {
+        return SharedShape::capsule_x(half_width - radius, radius);
+    }
+    if is_round_down {
+        return SharedShape::capsule_y(half_height - radius, radius);
+    }
+    if radius > 0.0 {
+        return SharedShape::round_cuboid(half_width - radius, half_height - radius, radius);
+    }
+    SharedShape::cuboid(half_width, half_height)
 }
 
 /// Slows `body` to [`MAX_SPEED`] if it's going faster.

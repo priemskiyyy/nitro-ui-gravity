@@ -16,7 +16,8 @@ pub struct GravityWorld(World);
 /// Creates a world `width` by `height` points, with a body for each of the `count` frames at `frames`, in the
 /// same coordinates, and gravity pulling straight down.
 ///
-/// Every size must be finite and positive, and every origin finite, or the process aborts.
+/// Each body takes its frame's shape, with the corners rounded by the frame's corner radius. Every size must be
+/// finite and positive, every origin finite, and every corner radius finite and 0 or more, or the process aborts.
 ///
 /// # Safety
 ///
@@ -196,6 +197,33 @@ pub unsafe extern "C" fn gravity_world_stop_attracting(world: *mut GravityWorld)
     // SAFETY: the caller promises a live world that only this call uses.
     let GravityWorld(world) = unsafe { &mut *world };
     world.stop_attracting();
+}
+
+/// Pins the view at `index` where the point `(x, y)`, in points, is now: it swings round the pin and hangs from it
+/// until `gravity_world_unpin`. A view pinned already gets another pin, and pinned at two points, it holds still. An
+/// index past the last view, or a point that isn't finite, aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_pin(world: *mut GravityWorld, index: usize, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.pin(index, Vector::new(x, y));
+}
+
+/// Takes every pin out of the view at `index`, which falls again. A view without a pin stays as it is. An index past
+/// the last view aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_unpin(world: *mut GravityWorld, index: usize) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.unpin(index);
 }
 
 /// Sets how fast time passes in the world, as a share of real time: 0.25 is a quarter speed, and 1 real time. A
