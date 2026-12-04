@@ -5,7 +5,7 @@ Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its vi
 > [!WARNING]
 > An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS only, and NitroUI itself is in alpha.
 
-<img alt="The demo app on an iPhone simulator, at four moments. First the screen at rest: a control bar with Drop it, Earth, slow-motion, confetti and boom buttons, the word GRAVITY in tilted candy-coloured letter tiles, then weather and music widgets, a notification, app icons, a Tap me mid-air button, a switch, and chips including a frame-rate meter at 0 fps. Then the screen tossed into the air, the letters flying up past the control bar. Then a black hole, a dark core in a rainbow ring, pulling the whole screen up into a tilted clump around it. Last, in Zero-G, the pieces scattered and drifting into a black hole lower down, the frame-rate chip reading 60 fps as it floats." src="docs/fall.png">
+<img alt="The demo app on an iPhone simulator, on its three screens. First Home at rest: a control bar with Drop it, Earth, slow-motion, confetti and boom buttons, a switcher between Home, Settings and Playground, the word GRAVITY in tilted candy-coloured letter tiles, weather and music widgets, a notification, app icons, a Tap me mid-air button, a switch, and chips including a frame-rate meter at 0 fps. Then Settings with its screws loosened: rows with a screw at each end hang crooked from one of them, propped on each other, the last one tipped steeply. Then the Playground, a Galton board, with coloured balls pouring through rows of pinned pegs between two rails. Last, the same balls settled in the bins at the bottom." src="docs/fall.png">
 
 ## Using it
 
@@ -73,9 +73,12 @@ The views stay real views while they fall. Physics moves them through their tran
 
 ## The demo
 
-- **Drop it** tosses the screen into the air and lets it fall, as shaking does, and **Put back** flies it home. Once it's down, a shake throws it about instead.
+- Three screens, under the switcher at the top: **Home**, **Settings** and a **Playground**. Switching from a fallen screen rewinds it first.
+- **Drop it** tosses the screen into the air and lets it fall, as shaking does, and **⏪ Rewind** plays the fall backwards to put it back. Once it's down, a shake throws it about instead.
+- **Settings** works: its rows set the gravity, slow motion and sound, even while they hang. Turning **Screws** off throws the rows up, and each comes down hanging from one of its two screws, propped on its neighbours. Tapping a hanging row pulls out its last screw. Turning it back on rewinds.
+- The **Playground** is a Galton board made of views: 59 pegs pinned through their centres, rails and bin walls pinned at both ends, and a hopper of 30 balls that pours through them into a bell curve. Tapping a peg pulls it out.
 - The mode button switches between Earth, the Moon, Zero-G and Bouncy, and 🐢 turns slow motion on and off.
-- 🎉 pours twenty emoji into the fall with `fall.add`, up to five times. They fade away when the screen is put back.
+- 🎉 pours twenty round emoji into the fall with `fall.add`, up to five times. They fade away when the screen is put back.
 - 💥 blasts from the middle of the floor, and tapping a card blasts from that card, dropping the screen first if it's still up.
 - Holding a finger on empty space opens a black hole. Drag it around and the pile follows.
 - The frame-rate chip reads `fall.getFrameRate()` four times a second, falling with the rest: the screen's rate while things move, about 15 once they rest, and 0 before the drop, since nothing runs.

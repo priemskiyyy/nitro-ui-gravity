@@ -22,4 +22,4 @@ export const CONFETTI = [
   "🍭",
 ];
 
-export const CONFETTI_SIZE = 34;
+export const CONFETTI_SIZE = 30;
