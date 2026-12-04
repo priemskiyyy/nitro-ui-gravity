@@ -5,7 +5,7 @@ export const PIECES: Piece[] = [
   {
     type: "TAGLINE",
     id: "tagline",
-    text: "Shake · tilt · throw · tap to blast",
+    text: "Shake · throw · tap · hold empty space",
   },
   { type: "WEATHER", id: "weather" },
   { type: "MUSIC", id: "music" },
@@ -42,6 +42,5 @@ export const PIECES: Piece[] = [
   { type: "SWITCH", id: "airplane", emoji: "✈️" },
   { type: "CHIP", id: "rust", label: "🦀 Rust" },
   { type: "CHIP", id: "nitro", label: "⚡️ Nitro" },
-  { type: "CHIP", id: "uikit", label: "🍏 UIKit" },
-  { type: "CHIP", id: "hz", label: "120 Hz" },
+  { type: "FRAME_RATE", id: "frame-rate" },
 ];

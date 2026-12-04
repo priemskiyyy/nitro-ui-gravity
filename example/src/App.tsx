@@ -14,7 +14,7 @@ import { usePile } from "hooks/usePile";
 import { centreOf } from "utils/centreOf";
 
 /** The control bar's height, and the room above and below it. */
-const CONTROL_BAR_ROOM = 8 + 52 + 20;
+const CONTROL_BAR_ROOM = 8 + 48 + 20;
 
 // Every piece lies in one view that reaches the bottom of the screen, as UIKit sends a touch to a view only inside
 // its parent, and a piece that fell out of a smaller one would stop answering taps. A falling view is drawn above its
@@ -70,12 +70,14 @@ const App: React.FunctionComponent = () => {
           <PieceView
             key={piece.id}
             piece={piece}
+            fall={pile.fall}
             ref={pile.register(piece.id)}
             onPress={handlePiecePress}
           />
         ))}
       </View>
       <View
+        ref={pile.confettiLayer}
         layout={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
         isUserInteractionEnabled={false}
       >
@@ -92,8 +94,10 @@ const App: React.FunctionComponent = () => {
         top={insets.top + 8}
         status={pile.status}
         mode={pile.mode}
+        isSlowMotion={pile.isSlowMotion}
         onDropPress={pile.toggle}
         onModePress={pile.cycleMode}
+        onSlowMotionPress={pile.toggleSlowMotion}
         onRainPress={pile.rain}
         onBoomPress={handleBoomPress}
       />

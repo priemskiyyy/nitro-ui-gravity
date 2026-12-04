@@ -13,4 +13,5 @@ export type Piece =
     }
   | { type: "COUNTER"; id: string }
   | { type: "SWITCH"; id: string; emoji: string }
-  | { type: "CHIP"; id: string; label: string };
+  | { type: "CHIP"; id: string; label: string }
+  | { type: "FRAME_RATE"; id: string };
