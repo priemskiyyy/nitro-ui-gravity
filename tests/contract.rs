@@ -3,10 +3,11 @@
 use std::ptr;
 
 use gravity_core::{
-    GravityFrame, GravityPose, GravityWorld, gravity_world_add, gravity_world_advance, gravity_world_blast,
-    gravity_world_create, gravity_world_destroy, gravity_world_drag, gravity_world_grab, gravity_world_impact,
-    gravity_world_release, gravity_world_set_bounciness, gravity_world_set_gravity, gravity_world_set_gravity_scale,
-    gravity_world_set_jolt, gravity_world_write_poses,
+    GravityFrame, GravityImpact, GravityPose, GravityWorld, gravity_world_add, gravity_world_advance,
+    gravity_world_attract, gravity_world_blast, gravity_world_create, gravity_world_destroy, gravity_world_drag,
+    gravity_world_grab, gravity_world_impact, gravity_world_release, gravity_world_set_bounciness,
+    gravity_world_set_gravity, gravity_world_set_gravity_scale, gravity_world_set_jolt, gravity_world_set_time_scale,
+    gravity_world_stop_attracting, gravity_world_toss, gravity_world_write_poses,
 };
 
 const WIDTH: f32 = 400.0;
@@ -75,7 +76,27 @@ impl World {
         unsafe { gravity_world_blast(self.pointer, x, y) };
     }
 
-    fn impact(&self) -> f32 {
+    fn toss(&mut self) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_toss(self.pointer) };
+    }
+
+    fn attract(&mut self, x: f32, y: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_attract(self.pointer, x, y) };
+    }
+
+    fn stop_attracting(&mut self) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_stop_attracting(self.pointer) };
+    }
+
+    fn set_time_scale(&mut self, scale: f32) {
+        // SAFETY: the world is live and only this call uses it.
+        unsafe { gravity_world_set_time_scale(self.pointer, scale) };
+    }
+
+    fn impact(&self) -> GravityImpact {
         // SAFETY: the world is live and nothing changes it during the call.
         unsafe { gravity_world_impact(self.pointer) }
     }
@@ -448,12 +469,12 @@ fn a_view_landing_is_felt_and_a_resting_one_isnt() {
     let mut hardest_in_the_air = 0.0_f32;
     while world.poses()[0].y < 600.0 {
         world.advance(FRAME);
-        hardest_in_the_air = hardest_in_the_air.max(world.impact());
+        hardest_in_the_air = hardest_in_the_air.max(world.impact().speed);
     }
     let mut hardest_landing = 0.0_f32;
     for _ in 0..30 {
         world.advance(FRAME);
-        hardest_landing = hardest_landing.max(world.impact());
+        hardest_landing = hardest_landing.max(world.impact().speed);
     }
     world.settle();
     world.advance(FRAME);
@@ -461,5 +482,137 @@ fn a_view_landing_is_felt_and_a_resting_one_isnt() {
     assert_eq!(hardest_in_the_air, 0.0);
     // It lands at about 16 metres a second, and stops or bounces back.
     assert!(hardest_landing > 1500.0, "the landing felt like {hardest_landing}");
-    assert_eq!(world.impact(), 0.0);
+    assert_eq!(world.impact().speed, 0.0);
+}
+
+#[test]
+fn an_impact_names_the_view_it_hit() {
+    // The first and last views rest on the floor from the start, and the middle one falls from high up.
+    let mut world = World::new(&[
+        frame(20.0, 740.0, 60.0, 60.0),
+        frame(170.0, 100.0, 60.0, 60.0),
+        frame(320.0, 740.0, 60.0, 60.0),
+    ]);
+
+    let impact = (0..240)
+        .find_map(|_| {
+            world.advance(FRAME);
+            let impact = world.impact();
+            (impact.speed > 0.0).then_some(impact)
+        })
+        .expect("nothing landed");
+
+    assert_eq!(impact.index, 1);
+}
+
+#[test]
+fn slow_motion_plays_a_fall_at_a_quarter_of_its_speed() {
+    let frames = [frame(170.0, 100.0, 60.0, 60.0)];
+    let mut real_time = World::new(&frames);
+    real_time.run(0.2);
+    let mut slow_motion = World::new(&frames);
+    slow_motion.set_time_scale(0.25);
+
+    slow_motion.run(0.8);
+
+    // About 40 points, give or take a step of the fall.
+    assert_near(slow_motion.poses()[0].y, real_time.poses()[0].y, 4.0);
+}
+
+#[test]
+fn a_toss_throws_resting_views_up_and_they_fall_back() {
+    let mut world = view_on_the_floor();
+    let resting = world.poses()[0];
+
+    world.toss();
+    world.run(0.1);
+    let tossed = world.poses()[0];
+    world.settle();
+
+    assert!(tossed.y < resting.y - 20.0, "it rose to {}", tossed.y);
+    assert_near(world.poses()[0].y, resting.y, 1.0);
+}
+
+#[test]
+fn a_toss_throws_each_view_its_own_way() {
+    // Far enough apart that they don't touch as they fly.
+    let mut world = World::new(&[
+        frame(20.0, 740.0, 60.0, 60.0),
+        frame(170.0, 740.0, 60.0, 60.0),
+        frame(320.0, 740.0, 60.0, 60.0),
+    ]);
+    world.settle();
+    let resting = world.poses();
+
+    world.toss();
+    world.run(0.1);
+
+    let poses = world.poses();
+    for (index, pose) in poses.iter().enumerate() {
+        for other in &poses[index + 1..] {
+            assert!((pose.y - other.y).abs() > 5.0, "two views rose alike: {poses:?}");
+        }
+    }
+    let moved_sideways = poses
+        .iter()
+        .zip(&resting)
+        .any(|(pose, rest)| (pose.x - rest.x).abs() > 5.0);
+    assert!(moved_sideways, "no view went sideways: {poses:?}");
+}
+
+#[test]
+fn a_black_hole_pulls_views_to_it_even_straight_up() {
+    let mut world = view_on_the_floor();
+
+    world.attract(200.0, 300.0);
+    world.run(1.5);
+
+    let pose = world.poses()[0];
+    let distance = (200.0 + pose.x - 200.0).hypot(770.0 + pose.y - 300.0);
+    assert!(distance < 80.0, "it's {distance} points from the hole");
+}
+
+#[test]
+fn a_black_hole_swirls_views_round_it_clockwise() {
+    // Without gravity, a view left of the hole is pulled right, and swirls up as it goes.
+    let mut world = World::new(&[frame(20.0, 370.0, 60.0, 60.0)]);
+    world.set_gravity_scale(0.0);
+
+    world.attract(350.0, 400.0);
+    world.run(0.2);
+
+    let pose = world.poses()[0];
+    assert!(pose.x > 50.0, "it went {} to the right", pose.x);
+    assert!(pose.y < -10.0, "it went {} down", pose.y);
+}
+
+#[test]
+fn views_spiral_into_a_black_hole_and_come_to_rest_at_its_centre() {
+    let mut world = World::new(&[frame(20.0, 370.0, 60.0, 60.0)]);
+    world.set_gravity_scale(0.0);
+
+    world.attract(350.0, 400.0);
+    world.run(6.0);
+    let settled = world.poses()[0];
+    world.run(0.05);
+
+    // It circles ever closer, and the pull fading at the centre lets it stop there instead of jittering across.
+    let pose = world.poses()[0];
+    let distance = (50.0 + pose.x - 350.0).hypot(pose.y);
+    let moved = (pose.x - settled.x).hypot(pose.y - settled.y);
+    assert!(distance < 15.0, "it's {distance} points from the hole");
+    assert!(moved < 1.0, "it's still moving {moved} points in a few frames");
+}
+
+#[test]
+fn views_fall_again_once_the_black_hole_goes() {
+    let mut world = view_on_the_floor();
+    let resting = world.poses()[0];
+    world.attract(200.0, 300.0);
+    world.run(1.0);
+
+    world.stop_attracting();
+    world.settle();
+
+    assert_near(world.poses()[0].y, resting.y, 1.0);
 }

@@ -70,6 +70,29 @@ const MAX_SPEED: f32 = 30.0;
 const BLAST_SPEED: f32 = 14.0;
 const BLAST_RADIUS: f32 = 2.5;
 
+/// The fastest a toss throws a view up, in metres per second: about 90 points into the air. The slowest goes half
+/// as fast, so the views fly apart and tumble into each other.
+const TOSS_SPEED: f32 = 6.0;
+
+/// The fastest a toss throws a view to the side, in metres per second, either way.
+const TOSS_SIDEWAYS: f32 = 1.5;
+
+/// How hard a black hole pulls, in metres per second squared: three times full gravity, so views fly to it from
+/// anywhere on the screen, even straight up.
+const BLACK_HOLE_PULL: f32 = 3.0 * GRAVITY;
+
+/// How far from a black hole, in metres, its pull starts to weaken, down to nothing at its centre. Views pulled
+/// at full strength right to the centre would shoot through it and back, and never settle.
+const BLACK_HOLE_CORE: f32 = 0.6;
+
+/// How much of its pull a black hole turns sideways, clockwise, so views swirl in rather than fall straight.
+const BLACK_HOLE_SWIRL: f32 = 0.3;
+
+/// How quickly views lose speed near a black hole, as a share of their speed each second. Against this swirl, it
+/// makes views spiral in and circle ever closer; with less, they'd orbit in a wide ring, and with a stronger swirl
+/// they'd spiral out.
+const BLACK_HOLE_DRAG: f32 = 4.0;
+
 /// The smallest change of speed in one step, in metres per second, that counts as an impact. A view resting on
 /// another changes speed by a few centimetres per second each step, as gravity and the contact take turns.
 const IMPACT_THRESHOLD: f32 = 1.0;
@@ -99,6 +122,16 @@ pub struct Pose {
     pub y: f32,
     /// How far the view turned, clockwise.
     pub angle: f32,
+}
+
+/// The hardest impact in an advance: how hard it was, and which view it hit. C sees it as `GravityImpact`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Impact {
+    /// The change of speed it caused, in points per second, or 0 if nothing hit anything hard enough to feel.
+    pub speed: f32,
+    /// The view it hit, in the order views were given. It means nothing when `speed` is 0.
+    pub index: usize,
 }
 
 /// Whether anything is still moving after an advance.
@@ -139,11 +172,17 @@ pub struct World {
     /// The pull as last applied, in units of full gravity.
     pull: Vector,
     bounciness: f32,
+    /// How fast simulated time passes, as a share of real time.
+    time_scale: f32,
     grab: Option<Grab>,
+    /// Where a black hole is pulling views to, in metres, if anywhere.
+    black_hole: Option<Vector>,
     /// Each body's velocity before a step. It's kept between steps, so measuring impacts allocates nothing.
     velocities: Vec<Vector>,
-    /// The hardest impact since the last advance began, as a change of speed in one step, in metres per second.
+    /// The hardest impact since the last advance began, as a change of speed in one step, in metres per second,
+    /// and the index of the view it hit.
     impact: f32,
+    impact_index: usize,
 }
 
 impl World {
@@ -171,9 +210,12 @@ impl World {
             jolt: Vector::ZERO,
             pull: Vector::Y,
             bounciness: DEFAULT_BOUNCINESS,
+            time_scale: 1.0,
             grab: None,
+            black_hole: None,
             velocities: Vec::with_capacity(frames.len()),
             impact: 0.0,
+            impact_index: 0,
         };
         world.add(frames);
         world
@@ -242,6 +284,17 @@ impl World {
         }
     }
 
+    /// Sets how fast time passes in the world, as a share of real time: 0.25 plays the fall at a quarter of its
+    /// speed, and 1 in real time, where every world starts.
+    ///
+    /// # Panics
+    ///
+    /// If `scale` isn't more than 0 and at most 1.
+    pub fn set_time_scale(&mut self, scale: f32) {
+        assert!(scale > 0.0 && scale <= 1.0, "time's scale goes from just above 0 to 1");
+        self.time_scale = scale;
+    }
+
     /// Holds the view at `index` by the point `finger`, in points, and pulls it along as the finger moves. A view
     /// held elsewhere is let go first.
     ///
@@ -296,6 +349,33 @@ impl World {
         }
     }
 
+    /// Throws every view up into the air, each at its own speed and a little to one side, so they fly apart and
+    /// tumble into each other on the way down. Like the spins, the speeds follow from the order of the views, so a
+    /// toss plays out the same every time.
+    pub fn toss(&mut self) {
+        for (body, phase) in self.bodies.iter().zip(phases()) {
+            let body = &mut self.physics.bodies[body.handle];
+            let up = TOSS_SPEED * (0.5 + 0.5 * phase);
+            // Doubling the phase gives a second spread that doesn't follow the first, so a fast view isn't always
+            // thrown the same way.
+            let sideways = TOSS_SIDEWAYS * ((phase * 2.0).fract() * 2.0 - 1.0);
+            let impulse = Vector::new(sideways, -up) * body.mass();
+            body.apply_impulse(impulse, true);
+        }
+    }
+
+    /// Puts a black hole at `point`, in points, or moves it there: every view is pulled towards it, swirling
+    /// clockwise, and gathers around it until [`World::stop_attracting`].
+    pub fn attract(&mut self, point: Vector) {
+        assert!(point.is_finite(), "a black hole must be somewhere");
+        self.black_hole = Some(point / POINTS_PER_METRE);
+    }
+
+    /// Takes the black hole away, and the views fall again. Without one, it does nothing.
+    pub fn stop_attracting(&mut self) {
+        self.black_hole = None;
+    }
+
     /// Simulates `seconds` more, in fixed steps, carrying any remainder over to the next advance.
     ///
     /// # Panics
@@ -303,7 +383,7 @@ impl World {
     /// If `seconds` is negative or isn't finite.
     pub fn advance(&mut self, seconds: f32) -> Motion {
         assert!(seconds.is_finite() && seconds >= 0.0, "time must move forward");
-        self.unsimulated = (self.unsimulated + seconds).min(MAX_ADVANCE);
+        self.unsimulated = (self.unsimulated + seconds * self.time_scale).min(MAX_ADVANCE);
         self.impact = 0.0;
         while self.unsimulated >= STEP {
             self.step();
@@ -312,14 +392,17 @@ impl World {
         self.motion()
     }
 
-    /// How hard the hardest impact in the last advance was, as the change of speed it caused, in points per second.
-    /// It's 0 when nothing hit anything hard enough to feel.
+    /// The hardest impact in the last advance: the change of speed it caused, in points per second, and the view it
+    /// hit. Its speed is 0 when nothing hit anything hard enough to feel.
     #[must_use]
-    pub fn impact(&self) -> f32 {
+    pub fn impact(&self) -> Impact {
         if self.impact < IMPACT_THRESHOLD {
-            return 0.0;
+            return Impact::default();
         }
-        self.impact * POINTS_PER_METRE
+        Impact {
+            speed: self.impact * POINTS_PER_METRE,
+            index: self.impact_index,
+        }
     }
 
     /// Writes each view's pose into `poses`, in the order the frames were given.
@@ -342,6 +425,7 @@ impl World {
 
     fn step(&mut self) {
         self.pull_held_view();
+        self.pull_into_black_hole();
         let bodies = &self.physics.bodies;
         self.velocities.clear();
         self.velocities
@@ -349,12 +433,16 @@ impl World {
         self.physics.step();
         // Gravity changes the speed of every view in the air by this much a step, so only the rest is an impact.
         let pulled = self.physics.gravity * STEP;
-        for (body, before) in self.bodies.iter().zip(&self.velocities) {
+        for (index, (body, before)) in self.bodies.iter().zip(&self.velocities).enumerate() {
             let body = &mut self.physics.bodies[body.handle];
             if body.is_sleeping() {
                 continue;
             }
-            self.impact = self.impact.max((body.linvel() - *before - pulled).length());
+            let impact = (body.linvel() - *before - pulled).length();
+            if impact > self.impact {
+                self.impact = impact;
+                self.impact_index = index;
+            }
             limit_speed(body);
         }
     }
@@ -372,6 +460,28 @@ impl World {
         body.apply_impulse_at_point(acceleration * body.mass() * STEP, anchor, true);
         // A finger far away asks for any speed at all, and the step that follows would move the view by it.
         limit_speed(body);
+    }
+
+    /// Pulls every view towards the black hole, if there is one: at full strength from anywhere outside its core,
+    /// partly sideways so they swirl, and against their speed so they settle around it.
+    fn pull_into_black_hole(&mut self) {
+        let Some(centre) = self.black_hole else {
+            return;
+        };
+        for body in &self.bodies {
+            let body = &mut self.physics.bodies[body.handle];
+            let towards = centre - body.center_of_mass();
+            let distance = towards.length();
+            let Some(inwards) = towards.try_normalize() else {
+                continue;
+            };
+            // Clockwise on the screen, whose y axis points down.
+            let sideways = Vector::new(inwards.y, -inwards.x);
+            let strength = BLACK_HOLE_PULL * (distance / BLACK_HOLE_CORE).min(1.0);
+            let acceleration = (inwards + sideways * BLACK_HOLE_SWIRL) * strength - body.linvel() * BLACK_HOLE_DRAG;
+            body.apply_impulse(acceleration * body.mass() * STEP, true);
+            limit_speed(body);
+        }
     }
 
     /// Applies gravity, scaled, plus the phone's own motion, unless that changes the pull by less than the sensor's
@@ -456,10 +566,15 @@ fn limit_speed(body: &mut RigidBody) {
     }
 }
 
-/// An endless run of spins, spread evenly across [`SPIN_RANGE`] around zero.
-fn spins() -> impl Iterator<Item = f32> {
+/// An endless run of numbers in `0..1`, each far from the last, spread evenly by the golden ratio: one for each
+/// view, so neighbours behave differently without randomness.
+fn phases() -> impl Iterator<Item = f32> {
     std::iter::successors(Some(GOLDEN_RATIO_FRACTION), |phase| {
         Some((phase + GOLDEN_RATIO_FRACTION).fract())
     })
-    .map(|phase| (phase - 0.5) * SPIN_RANGE)
+}
+
+/// An endless run of spins, spread evenly across [`SPIN_RANGE`] around zero.
+fn spins() -> impl Iterator<Item = f32> {
+    phases().map(|phase| (phase - 0.5) * SPIN_RANGE)
 }
