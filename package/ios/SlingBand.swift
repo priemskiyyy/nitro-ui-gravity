@@ -6,7 +6,7 @@ internal import UIKit
 /// from behind, and above the views around it that aren't falling, such as a slingshot's stand.
 final class SlingBand {
   /// How far past the view's edges the forks are, in points.
-  static let forkGap: CGFloat = 8
+  private static let forkGap: CGFloat = 8
   private static let width: CGFloat = 6
 
   private let layer = CAShapeLayer()
