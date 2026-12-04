@@ -32,6 +32,13 @@ typedef struct GravityPose {
   float angle;
 } GravityPose;
 
+/// The hardest impact in an advance: the change of speed it caused, in points per second, or 0 if nothing hit
+/// anything hard enough to feel, and the index of the view it hit, which means nothing when the speed is 0.
+typedef struct GravityImpact {
+  float speed;
+  size_t index;
+} GravityImpact;
+
 /// Creates a world `width` by `height` points, with a body for each of the `count` frames at `frames`, and gravity
 /// pulling straight down. Sizes must be finite and positive and origins finite, or the process aborts.
 GravityWorld *_Nonnull gravity_world_create(float width, float height, const GravityFrame *_Nullable frames,
@@ -68,8 +75,20 @@ void gravity_world_release(GravityWorld *_Nonnull world);
 /// Pushes every view away from (x, y), in points, harder the nearer it is.
 void gravity_world_blast(GravityWorld *_Nonnull world, float x, float y);
 
-/// The hardest impact in the last advance, as a change of speed in points per second, or 0 if none was felt.
-float gravity_world_impact(const GravityWorld *_Nonnull world);
+/// Throws every view up into the air, each at its own speed and a little to one side.
+void gravity_world_toss(GravityWorld *_Nonnull world);
+
+/// Puts a black hole at (x, y), in points, or moves it there: every view swirls towards it until it's taken away.
+void gravity_world_attract(GravityWorld *_Nonnull world, float x, float y);
+
+/// Takes the black hole away, and the views fall again.
+void gravity_world_stop_attracting(GravityWorld *_Nonnull world);
+
+/// Sets how fast time passes in the world, as a share of real time, more than 0 and at most 1, or the process aborts.
+void gravity_world_set_time_scale(GravityWorld *_Nonnull world, float scale);
+
+/// The hardest impact in the last advance, and the view it hit.
+GravityImpact gravity_world_impact(const GravityWorld *_Nonnull world);
 
 /// Simulates `seconds` more, in fixed steps, and returns whether any view is still moving.
 bool gravity_world_advance(GravityWorld *_Nonnull world, float seconds);

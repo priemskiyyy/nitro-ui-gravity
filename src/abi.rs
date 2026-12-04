@@ -7,8 +7,8 @@ use std::slice;
 
 use rapier2d::prelude::Vector;
 
+pub use crate::world::{Impact as GravityImpact, Pose as GravityPose, Rect as GravityFrame};
 use crate::world::{Motion, World};
-pub use crate::world::{Pose as GravityPose, Rect as GravityFrame};
 
 /// The physics of one fall. C sees it only through a pointer.
 pub struct GravityWorld(World);
@@ -161,21 +161,71 @@ pub unsafe extern "C" fn gravity_world_blast(world: *mut GravityWorld, x: f32, y
     world.blast(Vector::new(x, y));
 }
 
-/// How hard the hardest impact in the last advance was, as the change of speed it caused, in points per second,
-/// or 0 if nothing hit anything hard enough to feel.
+/// Throws every view up into the air, each at its own speed and a little to one side.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_toss(world: *mut GravityWorld) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.toss();
+}
+
+/// Puts a black hole at `(x, y)`, in points, or moves it there: every view swirls towards it and gathers around it
+/// until `gravity_world_stop_attracting`. A point that isn't finite aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_attract(world: *mut GravityWorld, x: f32, y: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.attract(Vector::new(x, y));
+}
+
+/// Takes the black hole away, and the views fall again. Without one, it does nothing.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_stop_attracting(world: *mut GravityWorld) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.stop_attracting();
+}
+
+/// Sets how fast time passes in the world, as a share of real time: 0.25 is a quarter speed, and 1 real time. A
+/// scale that isn't more than 0 and at most 1 aborts the process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_set_time_scale(world: *mut GravityWorld, scale: f32) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.set_time_scale(scale);
+}
+
+/// The hardest impact in the last advance: the change of speed it caused, in points per second, and the index of
+/// the view it hit, in the order views were given. Its speed is 0 if nothing hit anything hard enough to feel.
 ///
 /// # Safety
 ///
 /// `world` must come from `gravity_world_create`, and nothing may change it during the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn gravity_world_impact(world: *const GravityWorld) -> f32 {
+pub unsafe extern "C" fn gravity_world_impact(world: *const GravityWorld) -> GravityImpact {
     // SAFETY: the caller promises a live world that nothing changes during the call.
     let GravityWorld(world) = unsafe { &*world };
     world.impact()
 }
 
 /// Simulates `seconds` more, in fixed steps, and returns whether any view is still moving. Once none is, the
-/// poses stay the same until the pull changes, a finger grabs a view or something blasts.
+/// poses stay the same until the pull changes, a finger grabs a view, or something blasts, tosses or attracts.
 ///
 /// # Safety
 ///
