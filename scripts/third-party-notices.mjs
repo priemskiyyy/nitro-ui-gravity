@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Writes package/THIRD-PARTY-NOTICES.md: every crate the iOS library links, with its licence and the licence texts it
-// ships. The xcframework carries their code, so the npm package has to carry their notices. Macros run only while
-// building, so `cargo tree` leaves them and the crates only they use out. Each target the xcframework holds is asked,
-// as some crates are linked only for some: on Intel, wide uses safe_arch. Run it after changing Cargo.lock.
+// Writes package/THIRD-PARTY-NOTICES.md: every crate the iOS and Android libraries link, with its licence and the
+// licence texts it ships. The libraries carry their code, so the npm package has to carry their notices. Macros run
+// only while building, so `cargo tree` leaves them and the crates only they use out. Each target the package has a
+// library for is asked, as some crates are linked only for some: on Intel, wide uses safe_arch. Run it after changing
+// Cargo.lock.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -23,6 +24,8 @@ const targets = [
   "aarch64-apple-ios",
   "aarch64-apple-ios-sim",
   "x86_64-apple-ios",
+  "aarch64-linux-android",
+  "x86_64-linux-android",
 ];
 
 const linked = new Set(
@@ -127,7 +130,7 @@ writeFileSync(
   [
     "# Third-party notices",
     "",
-    "`Frameworks/GravityCore.xcframework` is built from this package's Rust code, and links the crates below.",
+    "`Frameworks/GravityCore.xcframework` and the libraries in `android/libs` are built from this package's Rust code, and link the crates below.",
     "`scripts/third-party-notices.mjs` writes this file from Cargo.lock.",
     "",
     "| Crate | Version | Licence | Text |",

@@ -1,6 +1,6 @@
 # Third-party notices
 
-`Frameworks/GravityCore.xcframework` is built from this package's Rust code, and links the crates below.
+`Frameworks/GravityCore.xcframework` and the libraries in `android/libs` are built from this package's Rust code, and link the crates below.
 `scripts/third-party-notices.mjs` writes this file from Cargo.lock.
 
 | Crate | Version | Licence | Text |
