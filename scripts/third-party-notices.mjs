@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Writes package/THIRD-PARTY-NOTICES.md: every crate the iOS library links, with its licence and the licence texts it
 // ships. The xcframework carries their code, so the npm package has to carry their notices. Macros run only while
-// building, so `cargo tree` leaves them and the crates only they use out. Run it after changing Cargo.lock.
+// building, so `cargo tree` leaves them and the crates only they use out. Each target the xcframework holds is asked,
+// as some crates are linked only for some: on Intel, wide uses safe_arch. Run it after changing Cargo.lock.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -18,21 +19,29 @@ const cargo = (args) =>
     maxBuffer: 1 << 26,
   });
 
+const targets = [
+  "aarch64-apple-ios",
+  "aarch64-apple-ios-sim",
+  "x86_64-apple-ios",
+];
+
 const linked = new Set(
-  cargo([
-    "tree",
-    "-e",
-    "normal,no-proc-macro",
-    "--target",
-    "aarch64-apple-ios",
-    "--prefix",
-    "none",
-    "--format",
-    "{p}",
-  ])
-    .split("\n")
-    .map((line) => line.replace(" (*)", "").trim())
-    .filter((line) => line.length > 0 && !line.startsWith("gravity_core "))
+  targets.flatMap((target) =>
+    cargo([
+      "tree",
+      "-e",
+      "normal,no-proc-macro",
+      "--target",
+      target,
+      "--prefix",
+      "none",
+      "--format",
+      "{p}",
+    ])
+      .split("\n")
+      .map((line) => line.replace(" (*)", "").trim())
+      .filter((line) => line.length > 0 && !line.startsWith("gravity_core "))
+  )
 );
 
 const metadata = JSON.parse(cargo(["metadata", "--format-version", "1"]));
