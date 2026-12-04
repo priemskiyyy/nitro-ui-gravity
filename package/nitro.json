@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["gravity"],
+  "apple": {
+    "moduleName": "Gravity"
+  },
+  "android": {
+    "namespace": ["gravity"],
+    "cxxLibName": "Gravity"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}
