@@ -8,8 +8,8 @@ import { useTapGesture } from "hooks/useTapGesture";
 
 const LABELS: Record<PileStatus, string> = {
   STILL: "Drop it",
-  FALLING: "Put it back",
-  RESTORING: "Coming back…",
+  FALLING: "Put back",
+  RESTORING: "Coming…",
 };
 
 type PrimaryButtonProps = {
@@ -28,7 +28,7 @@ const PrimaryButton: React.FunctionComponent<PrimaryButtonProps> = ({
     <View
       layout={{
         flex: 1,
-        height: 52,
+        height: 48,
         alignItems: "center",
         justifyContent: "center",
       }}
@@ -39,12 +39,12 @@ const PrimaryButton: React.FunctionComponent<PrimaryButtonProps> = ({
           start: { x: 0, y: 0.5 },
           end: { x: 1, y: 0.5 },
         },
-        cornerRadius: 26,
+        cornerRadius: 24,
         boxShadow: SOFT_SHADOW,
       }}
       gestureRecognizers={tap}
     >
-      <Text fontSize={17} fontWeight="bold" color={COLORS.WHITE}>
+      <Text fontSize={16} fontWeight="bold" color={COLORS.WHITE}>
         {LABELS[status]}
       </Text>
     </View>

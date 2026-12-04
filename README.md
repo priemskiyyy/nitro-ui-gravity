@@ -1,11 +1,11 @@
 # nitro-ui-gravity
 
-Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its views drop under real physics from [Rapier](https://rapier.rs), the Rust physics engine, and pile up at the bottom. Tilt the phone and the pile slides; shake it and the views rattle about like things in a box. Grab one with a finger and throw it, and feel it land.
+Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its views drop under real physics from [Rapier](https://rapier.rs), the Rust physics engine, and pile up at the bottom. Tilt the phone and the pile slides; shake it and the views rattle about like things in a box. Grab one and throw it, hold a finger on empty space to open a black hole that swirls everything in, and hear and feel every landing.
 
 > [!WARNING]
 > An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS only, and NitroUI itself is in alpha.
 
-<img alt="The demo app on an iPhone simulator, at four moments. First the screen at rest: a control bar with Drop it, Earth, confetti and boom buttons, the word GRAVITY in tilted candy-coloured letter tiles, then weather and music widgets, a notification, app icons, a Tap me mid-air button, a switch and chips. Then mid-fall, the pieces tipping as they drop. Then piled at the bottom with two showers of emoji confetti on top. Last, in Zero-G after a boom, the pieces scattered and turning across the screen, while the control bar stays on top." src="docs/fall.png">
+<img alt="The demo app on an iPhone simulator, at four moments. First the screen at rest: a control bar with Drop it, Earth, slow-motion, confetti and boom buttons, the word GRAVITY in tilted candy-coloured letter tiles, then weather and music widgets, a notification, app icons, a Tap me mid-air button, a switch, and chips including a frame-rate meter at 0 fps. Then the screen tossed into the air, the letters flying up past the control bar. Then a black hole, a dark core in a rainbow ring, pulling the whole screen up into a tilted clump around it. Last, in Zero-G, the pieces scattered and drifting into a black hole lower down, the frame-rate chip reading 60 fps as it floats." src="docs/fall.png">
 
 ## Using it
 
@@ -15,10 +15,14 @@ import { Gravity } from "nitro-ui-gravity";
 // Refs to NitroUI views, as <View ref={…}> gives them.
 const fall = Gravity.drop([card, button, chip]);
 
+fall.toss(); // every view jumps, each its own way, before it falls
 fall.add([confetti]); // more views join the fall
 fall.blast(x, y); // everything flies away from a point in the window
 fall.setGravityScale(0.17); // the Moon's; 0 floats
 fall.setBounciness(0.9); // from 0 to 1
+fall.setTimeScale(0.25); // slow motion
+fall.setSoundVolume(1); // knocks on hard landings; falls start silent
+fall.getFrameRate(); // 120 while things move on a ProMotion screen, about 15 at rest
 
 // Later: the views fly back, and the promise resolves once they're home.
 await fall.restore();
@@ -35,7 +39,8 @@ The views stay real views while they fall. Physics moves them through their tran
 - **Where they fall.** Within the window, between walls along its edges. A parent that clips its children cuts falling views off, so drop views whose parent covers the screen. The demo puts every piece in one full-screen view.
 - **How long.** A fall keeps itself alive until it's restored, even if JavaScript lets go of it, so views are never left lying where they fell. Restoring again waits for the same flight back.
 - **Layout while falling.** Layout can still move a view's place while it falls: the view stays where physics put it, and flies back to its new place. Don't change a falling view's scale, rotation or translation styles, though: restoring puts back the transform the view had when it was dropped.
-- **Fingers.** A finger that drags a falling view holds it by that point, and throws it when it lets go. Taps, and drags that start anywhere else, reach the screen as they always did.
+- **Fingers.** A finger that drags a falling view holds it by that point, and throws it when it lets go. A finger held still for a moment on empty space opens a black hole under it, which follows it and closes when it lifts. Taps, and touches on anything that takes touches of its own, like a button, reach the screen as they always did.
+- **Sound.** Knocks mix with other apps' audio and follow the silent switch. If the app hasn't set its audio session's category, the first knock sets it to ambient; an app that chose one keeps it.
 - **Simulators** have no motion sensors and no Taptic Engine. Gravity stays straight down, shakes never come and landings aren't felt, which is why the demo has a button for everything.
 
 ## How it works
@@ -49,17 +54,22 @@ The views stay real views while they fall. Physics moves them through their tran
 - **A little spin.** Each view starts with a small spin of its own, spread out by the golden ratio, so a row doesn't fall as one block. There's no randomness: the same fall plays out the same way every time.
 - **Shaking.** What pulls the views is gravity plus the phone's own acceleration, which is what loose things in a box feel, so a shake throws them about. A hand's tremble, under 0.1 g, goes unfelt, so a pile in a held phone can sleep, and the pull stops at 4 g, as a hard shake reads past 8.
 - **Holding.** A held view hangs from a critically damped spring at the point the finger took it, so it follows without wobbling, and one held by a corner hangs turned.
-- **Blasts.** A blast sets every view moving away from its point: 14 metres a second near it, half that 2.5 metres away.
-- **Feeling landings.** Each frame, the world reports its hardest impact: the biggest change in a view's speed in one step, beyond what gravity adds. Above a metre a second it becomes a tap from the Taptic Engine, harder for harder hits, at most twenty a second.
+- **Blasts and tosses.** A blast sets every view moving away from its point: 14 metres a second near it, half that 2.5 metres away. A toss throws each view up at between 3 and 6 metres a second, its speed spread by the golden ratio like its spin, so neighbours fly apart and tumble into each other.
+- **Black holes.** A black hole pulls at three times gravity from anywhere on the screen, so views fly to it even straight up. A third of the pull turns sideways, so they swirl clockwise, and a drag against their speed makes them spiral in rather than orbit. Within 60 points the pull fades to nothing at the centre, which lets them come to rest there instead of jittering across it.
+- **Slow motion.** The time scale shrinks the time each frame adds to the world, and the steps stay the same size, so a fall in slow motion is the same fall, only slower.
+- **Feeling landings.** Each frame, the world reports its hardest impact: the biggest change in a view's speed in one step, beyond what gravity adds, and which view it was. Above a metre a second it becomes a tap from the Taptic Engine, harder for harder hits, at most twenty a second.
+- **Hearing landings.** The knock is made in code when sound is first turned on, so there's no sound file: a click, then three resonances at frequencies that aren't multiples of each other, which is what makes it sound like wood. Eight voices play it through varispeeds, louder for harder hits, lower for bigger views, and lower still in slow motion, as a slowed recording would sound. One audio engine serves every fall, and pauses when none has its sound on.
 - **Bounciness.** Two touching things bounce as much as the bouncier of the two, and the walls don't bounce at all, so a view's own bounciness decides.
 - **Sensors.** One motion manager for the app, as Apple asks, running at 60 Hz only while a fall or a shake listener needs it. A shake is a jolt of more than 2 g on top of gravity, at most once a second.
 
 ## The demo
 
-- **Drop it** drops the screen, as shaking does, and **Put it back** flies it home. Once it's down, a shake throws it about instead.
-- The mode button switches between Earth, the Moon, Zero-G and Bouncy.
-- 🎉 pours twenty emoji into the fall with `fall.add`, up to five times.
+- **Drop it** tosses the screen into the air and lets it fall, as shaking does, and **Put back** flies it home. Once it's down, a shake throws it about instead.
+- The mode button switches between Earth, the Moon, Zero-G and Bouncy, and 🐢 turns slow motion on and off.
+- 🎉 pours twenty emoji into the fall with `fall.add`, up to five times. They fade away when the screen is put back.
 - 💥 blasts from the middle of the floor, and tapping a card blasts from that card, dropping the screen first if it's still up.
+- Holding a finger on empty space opens a black hole. Drag it around and the pile follows.
+- The frame-rate chip reads `fall.getFrameRate()` four times a second, falling with the rest: the screen's rate while things move, about 15 once they rest, and 0 before the drop, since nothing runs.
 - The "Tap me mid-air" counter and the airplane switch keep working wherever they land.
 
 ## What's here

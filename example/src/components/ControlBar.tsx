@@ -12,8 +12,10 @@ type ControlBarProps = {
   top: number;
   status: PileStatus;
   mode: Mode;
+  isSlowMotion: boolean;
   onDropPress: () => void;
   onModePress: () => void;
+  onSlowMotionPress: () => void;
   onRainPress: () => void;
   onBoomPress: () => void;
 };
@@ -23,8 +25,10 @@ const ControlBar: React.FunctionComponent<ControlBarProps> = ({
   top,
   status,
   mode,
+  isSlowMotion,
   onDropPress,
   onModePress,
+  onSlowMotionPress,
   onRainPress,
   onBoomPress,
 }) => (
@@ -35,13 +39,18 @@ const ControlBar: React.FunctionComponent<ControlBarProps> = ({
       left: 16,
       right: 16,
       flexDirection: "row",
-      gap: 8,
+      gap: 6,
     }}
   >
     <PrimaryButton status={status} onPress={onDropPress} />
     <RoundButton
       label={`${MODES[mode].emoji} ${MODES[mode].label}`}
       onPress={onModePress}
+    />
+    <RoundButton
+      label="🐢"
+      isActive={isSlowMotion}
+      onPress={onSlowMotionPress}
     />
     <RoundButton label="🎉" onPress={onRainPress} />
     <RoundButton label="💥" onPress={onBoomPress} />
