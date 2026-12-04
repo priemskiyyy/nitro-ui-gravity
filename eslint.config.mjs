@@ -16,6 +16,7 @@ export default tseslint.config(
       "**/nitrogen/",
       "package/Frameworks/",
       "example/ios/",
+      "example/android/",
       "example/.agents/",
       "example/.agent-device*/",
     ],
