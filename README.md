@@ -9,11 +9,15 @@ Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its vi
 
 ## Using it
 
+It isn't on npm, as it's an experiment. To try it in an app, pack it from this repo, which builds the Rust library for iOS first and needs the tools under [Build and test](#build-and-test), then add the tarball:
+
 ```sh
-pnpm add nitro-ui-gravity
+git clone https://github.com/priemskiyyy/nitro-ui-gravity
+cd nitro-ui-gravity/package && npm pack
+cd <your app> && pnpm add <path to>/nitro-ui-gravity/package/nitro-ui-gravity-0.1.0.tgz
 ```
 
-Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The package comes with the Rust library prebuilt for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, so an app needs no Rust.
+Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The tarball carries the Rust library built for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, so the app itself needs no Rust.
 
 ```tsx
 import { Gravity } from "nitro-ui-gravity";
@@ -127,7 +131,7 @@ pnpm test --device <UDID>      # the module's tests, inside the demo on that sim
 pnpm device <team ID>          # a Release build on the iPhone connected by cable
 ```
 
-`xcrun simctl list devices` lists simulators with their UDIDs, and the team ID is in Xcode under Settings, Accounts. To publish, `npm pack` in `package/` builds the xcframework first. After changing Cargo.lock, `node scripts/third-party-notices.mjs` writes the package's notices again.
+`xcrun simctl list devices` lists simulators with their UDIDs, and the team ID is in Xcode under Settings, Accounts. `npm pack` in `package/` builds the xcframework first, then packs what an app installs. After changing Cargo.lock, `node scripts/third-party-notices.mjs` writes the package's notices again.
 
 ## License
 

@@ -1,6 +1,7 @@
 {
   "name": "nitro-ui-gravity",
   "version": "0.1.0",
+  "private": true,
   "description": "NitroUI views that fall under real physics, with Rapier in Rust: an experiment for iOS",
   "keywords": [
     "nitro-ui",

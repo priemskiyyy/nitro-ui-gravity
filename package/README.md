@@ -9,11 +9,9 @@ Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its vi
 
 ## Using it
 
-```sh
-pnpm add nitro-ui-gravity
-```
+It isn't on npm, as it's an experiment. Pack it from [the repo](https://github.com/priemskiyyy/nitro-ui-gravity) with `npm pack` in `package/`, which builds the Rust library for iOS first, then add the tarball to an app with `pnpm add <path to the tarball>`.
 
-Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The package comes with the Rust library prebuilt for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, so an app needs no Rust.
+Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The tarball carries the Rust library built for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, so the app itself needs no Rust.
 
 ```tsx
 import { Gravity } from "nitro-ui-gravity";
