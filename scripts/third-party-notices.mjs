@@ -12,8 +12,10 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const output = join(root, "package", "THIRD-PARTY-NOTICES.md");
 
+// Never coloured: CI asks cargo for colour, which wraps `cargo tree`'s (*) marks in escape codes, and the lines with
+// them would no longer name a crate.
 const cargo = (args) =>
-  execFileSync("cargo", [...args, "--locked"], {
+  execFileSync("cargo", [...args, "--locked", "--color", "never"], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 1 << 26,
