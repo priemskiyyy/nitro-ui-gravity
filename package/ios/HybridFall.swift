@@ -35,6 +35,8 @@ final class HybridFall: HybridFallSpec {
   private var isMoving = true
   /// The promise of the views' way back, once it has begun. Restoring again returns it.
   private var restoration: (any Promise<Void>)?
+  /// The pair views are thrown through, once an edge is open, until the fall is restored.
+  private var pair: HybridPair?
 
   init(views: [any HybridViewSpec], in window: UIWindow) throws {
     self.window = window
@@ -180,6 +182,35 @@ final class HybridFall: HybridFallSpec {
     updateSoundUse()
   }
 
+  func openEdge(edge: Edge, pair: any HybridPairSpec, gap: Double) throws {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard restoration == nil else {
+      throw RuntimeError("An edge can't open while the fall is being restored.")
+    }
+    guard self.pair == nil else {
+      throw RuntimeError("A fall opens one edge.")
+    }
+    guard gap.isFinite, gap >= 0 else {
+      throw RuntimeError("A gap must be a finite number of centimetres, 0 or more.")
+    }
+    guard let pair = pair as? HybridPair, let window else {
+      throw RuntimeError("Only a pair from Gravity.pair can open an edge.")
+    }
+    world.openEdge(edge, pointsPerCentimetre: window.screen.pointsPerCentimetre, gap: gap)
+    self.pair = pair
+    pair.catcher = self
+    wake()
+  }
+
+  /// Catches a view the other phone threw, unless the views are on their way home.
+  func catchThrow(_ bytes: [UInt8]) {
+    dispatchPrecondition(condition: .onQueue(.main))
+    guard restoration == nil, world.catchThrow(bytes) else {
+      return
+    }
+    wake()
+  }
+
   func getFrameRate() throws -> Double {
     dispatchPrecondition(condition: .onQueue(.main))
     // The clock stops when the views start back.
@@ -259,6 +290,10 @@ final class HybridFall: HybridFallSpec {
     blackHoleGesture = nil
     slingBand?.remove()
     slingBand = nil
+    if pair?.catcher === self {
+      pair?.catcher = nil
+    }
+    pair = nil
     updateSoundUse()
     return promise
   }
@@ -325,6 +360,7 @@ final class HybridFall: HybridFallSpec {
     world.setJolt(motion.jolt)
     let wasMoving = isMoving
     isMoving = world.advance(by: seconds)
+    sendThrows()
     if isMoving != wasMoving {
       clock?.rate = isMoving ? .moving : .resting
     }
@@ -342,6 +378,16 @@ final class HybridFall: HybridFallSpec {
       view.move(to: pose)
     }
     stretchBand()
+  }
+
+  /// Sends each view thrown out through the open edge to the other phone, or, while none is linked, catches it straight
+  /// back, so it comes in again where it went out.
+  private func sendThrows() {
+    while let bytes = world.takeThrow() {
+      if pair?.send(throw: bytes) != true {
+        _ = world.catchThrow(bytes)
+      }
+    }
   }
 
   /// Stretches the sling's band to the view in it, wherever the view has gone, or takes the band away once the sling

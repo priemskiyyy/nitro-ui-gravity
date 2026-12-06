@@ -14,9 +14,10 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_nitroui._tcp</string>
+		<string>_nitrogravity._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find NitroUI dev servers on your network.</string>
+	<string>Find the other phone to throw cards to, and NitroUI dev servers.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

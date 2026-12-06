@@ -2,7 +2,7 @@ internal import NitroModules
 internal import NitroUIRenderer
 internal import UIKit
 
-/// Drops views under physics, and reports shakes. NitroUI calls it on the main thread, where UIKit lives.
+/// Drops views under physics, reports shakes, and links to another phone to throw views to. NitroUI calls it on the main thread, where UIKit lives.
 final class HybridGravity: HybridGravitySpec {
   static func drop(views: [any HybridViewSpec]) throws -> any HybridFallSpec {
     dispatchPrecondition(condition: .onQueue(.main))
@@ -17,5 +17,10 @@ final class HybridGravity: HybridGravitySpec {
       dispatchPrecondition(condition: .onQueue(.main))
       DeviceMotion.shared.removeShakeListener(id)
     })
+  }
+
+  static func pair() throws -> any HybridPairSpec {
+    dispatchPrecondition(condition: .onQueue(.main))
+    return try HybridPair()
   }
 }

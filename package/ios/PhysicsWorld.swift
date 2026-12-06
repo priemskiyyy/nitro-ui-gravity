@@ -133,6 +133,31 @@ final class PhysicsWorld {
     gravity_world_advance(world, Float(seconds))
   }
 
+  /// Opens the wall along `edge` onto another phone's screen, which starts `gap` centimetres beyond it, on this screen
+  /// of `pointsPerCentimetre`. Once it's open, views going out through it are thrown, and views beyond it wait.
+  func openEdge(_ edge: Edge, pointsPerCentimetre: Double, gap: Double) {
+    gravity_world_open_edge(world, edge.core, Float(pointsPerCentimetre), Float(gap))
+  }
+
+  /// The bytes of the oldest view thrown out through the open edge that haven't been taken, if any, to send to the
+  /// other phone.
+  func takeThrow() -> [UInt8]? {
+    var bytes = [UInt8](repeating: 0, count: Int(GRAVITY_THROW_SIZE))
+    let wasTaken = bytes.withUnsafeMutableBufferPointer { bytes in
+      // A buffer of a throw's size, never empty, always has an address.
+      gravity_world_take_throw(world, bytes.baseAddress!)
+    }
+    return wasTaken ? bytes : nil
+  }
+
+  /// Catches a throw from the other phone, `GRAVITY_THROW_SIZE` bytes, and returns whether a view came in.
+  func catchThrow(_ bytes: [UInt8]) -> Bool {
+    precondition(bytes.count == Int(GRAVITY_THROW_SIZE), "a throw is GRAVITY_THROW_SIZE bytes")
+    return bytes.withUnsafeBufferPointer { bytes in
+      gravity_world_catch(world, bytes.baseAddress!)
+    }
+  }
+
   /// Writes each view's pose into `poses`, which must have one slot per view.
   func writePoses(into poses: inout [GravityPose]) {
     poses.withUnsafeMutableBufferPointer { poses in
