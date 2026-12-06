@@ -25,9 +25,10 @@ class HybridGravity : HybridGravitySpec() {
       )
     }
 
-    override fun pair(): HybridPairSpec {
+    override fun join(group: String): HybridGroupSpec {
       checkMainThread()
-      return HybridPair()
+      require(HybridGroup.isName(group)) { "A group's name is 1 to 20 letters, digits and dashes." }
+      return HybridGroup(group)
     }
   }
 }

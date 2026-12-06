@@ -14,9 +14,9 @@ internal object PhysicsCore {
 
   @JvmStatic external fun openEdge(world: Long, edge: Int, pointsPerCentimetre: Float, gap: Float)
 
-  @JvmStatic external fun takeThrow(world: Long, bytes: ByteArray): Boolean
+  @JvmStatic external fun takeThrow(world: Long, bytes: ByteArray): Int
 
-  @JvmStatic external fun catchThrow(world: Long, bytes: ByteArray): Boolean
+  @JvmStatic external fun catchThrow(world: Long, edge: Int, bytes: ByteArray): Boolean
 
   @JvmStatic external fun setGravity(world: Long, x: Float, y: Float)
 

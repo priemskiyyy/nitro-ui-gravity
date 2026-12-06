@@ -12,28 +12,38 @@ import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /**
- * One connection to the other phone, and the messages on it. A message is its length in two bytes, big-endian, then a
- * byte for its kind and the rest: `H` and the phone's name in UTF-8, sent first, or `T` and a throw's bytes. iOS
- * sends the same, so either phone can connect to the other. Sockets are read on a thread of their own and written on
- * another, as Android keeps the network off the main thread, but everything else happens on the main thread.
+ * One connection to another phone in a group, and the messages on it. A message is its length in two bytes,
+ * big-endian, then a byte for its kind and the rest, in UTF-8 but for a throw: `H` and the group's name, the phone's
+ * id and its name, one to a line, sent first; `T` and a throw's bytes; or `M` and a message from the app. iOS sends the
+ * same, so any phone can connect to any other. Sockets are read on a thread of their own and written on another, as
+ * Android keeps the network off the main thread, but everything else happens on the main thread.
  */
-internal class PairLink(
-  private val ownName: String,
-  private val onChange: () -> Unit,
-  private val onThrow: (ByteArray) -> Unit,
-  private val onClose: (PairLink) -> Unit,
+internal class GroupLink(
+  private val group: String,
+  ownId: String,
+  ownName: String,
+  phoneId: String,
+  private val onGreet: (GroupLink) -> Unit,
+  private val onThrow: (GroupLink, ByteArray) -> Unit,
+  private val onMessage: (GroupLink, String) -> Unit,
+  private val onClose: (GroupLink) -> Unit,
 ) {
   private val main = Handler(Looper.getMainLooper())
   private val writer = Executors.newSingleThreadExecutor()
+  private val greeting = "$group\n$ownId\n$ownName".toByteArray(Charsets.UTF_8)
   private var socket: Socket? = null
   private var isClosed = false
 
-  /** Whether the connection is up, so throws can go out on it. */
-  var isReady = false
+  /** The other phone's id: known from the start on a link this phone made, and from its hello on one it took. */
+  var phoneId = phoneId
     private set
 
-  /** The other phone's name, once it has said it. */
-  var partnerName = ""
+  /** The other phone's name, once it has said hello. */
+  var phoneName = ""
+    private set
+
+  /** Whether the other phone has said hello, from this group, so throws and messages go both ways. */
+  var hasGreeted = false
     private set
 
   /** Connects to the other phone at `host` and `port`. */
@@ -59,12 +69,15 @@ internal class PairLink(
   /** Sends a throw's bytes to the other phone. */
   fun sendThrow(bytes: ByteArray) = send(THROWING, bytes)
 
+  /** Sends a message from the app, in UTF-8, to the other phone. */
+  fun sendMessage(bytes: ByteArray) = send(MESSAGING, bytes)
+
   /** Takes the connection down for good. Closing a closed link does nothing. */
   fun close() {
     checkMainThread()
     if (isClosed) return
     isClosed = true
-    isReady = false
+    hasGreeted = false
     val socket = socket
     writer.execute { socket?.closeQuietly() }
     writer.shutdown()
@@ -78,10 +91,8 @@ internal class PairLink(
     }
     socket.tcpNoDelay = true
     this.socket = socket
-    isReady = true
-    send(HELLO, ownName.toByteArray(Charsets.UTF_8))
-    thread(name = "PairLink") { read(socket) }
-    onChange()
+    send(HELLO, greeting)
+    thread(name = "GroupLink") { read(socket) }
   }
 
   /** Reads messages until the connection drops, each handed to the main thread. */
@@ -101,17 +112,41 @@ internal class PairLink(
     main.post { close() }
   }
 
-  /** Acts on a message: a name, or a throw. A kind this phone doesn't know is from a newer app, and is skipped. */
+  /**
+   * Acts on a message: a hello, a throw, or a message from the app. Nothing counts before the hello, and a kind this
+   * phone doesn't know is from a newer app, so it's skipped.
+   */
   private fun receive(message: ByteArray) {
     if (isClosed) return
     val kind = message[0]
     val body = message.copyOfRange(1, message.size)
     if (kind == HELLO) {
-      partnerName = body.toString(Charsets.UTF_8)
-      onChange()
+      greet(body.toString(Charsets.UTF_8))
       return
     }
-    if (kind == THROWING && body.size == PhysicsWorld.THROW_SIZE) onThrow(body)
+    if (!hasGreeted) return
+    if (kind == THROWING && body.size == PhysicsWorld.THROW_SIZE) {
+      onThrow(this, body)
+      return
+    }
+    if (kind == MESSAGING) onMessage(this, body.toString(Charsets.UTF_8))
+  }
+
+  /**
+   * Takes the other phone's hello, unless it's from another group, or another phone than the one this link was made
+   * to, which closes the link.
+   */
+  private fun greet(hello: String) {
+    val lines = hello.split("\n", limit = 3)
+    val isFromThisGroup = lines.size == 3 && lines[0] == group && lines[1].isNotEmpty()
+    if (!isFromThisGroup || (phoneId.isNotEmpty() && lines[1] != phoneId)) {
+      close()
+      return
+    }
+    phoneId = lines[1]
+    phoneName = lines[2]
+    hasGreeted = true
+    onGreet(this)
   }
 
   private fun send(kind: Byte, body: ByteArray) {
@@ -141,8 +176,9 @@ internal class PairLink(
     /** The kinds of message, by their first byte. */
     const val HELLO = 'H'.code.toByte()
     const val THROWING = 'T'.code.toByte()
+    const val MESSAGING = 'M'.code.toByte()
 
-    /** The longest message read, past which the other end isn't this app: a name is far shorter. */
+    /** The longest message read, past which the other end isn't this app. */
     const val MAX_LENGTH = 1_024
 
     /** How long to try connecting before giving up, in milliseconds. */

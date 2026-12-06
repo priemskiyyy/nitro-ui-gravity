@@ -88,14 +88,18 @@ internal class PhysicsWorld(width: Float, height: Float, frames: FloatArray) {
   fun openEdge(edge: Int, pointsPerCentimetre: Float, gap: Float) =
     PhysicsCore.openEdge(world, edge, pointsPerCentimetre, gap)
 
-  /** The bytes of the oldest view thrown out through the open edge that haven't been taken, if any. */
-  fun takeThrow(): ByteArray? {
+  /**
+   * The oldest view thrown out through an open edge that hasn't been taken, if any: the edge, as `Edge.value` numbers
+   * it, and the bytes to send to the phone beyond it.
+   */
+  fun takeThrow(): Thrown? {
     val bytes = ByteArray(THROW_SIZE)
-    return if (PhysicsCore.takeThrow(world, bytes)) bytes else null
+    val edge = PhysicsCore.takeThrow(world, bytes)
+    return if (edge < 0) null else Thrown(edge, bytes)
   }
 
-  /** Catches a throw from the other phone, and returns whether a view came in. */
-  fun catchThrow(bytes: ByteArray): Boolean = PhysicsCore.catchThrow(world, bytes)
+  /** Catches a throw from the phone beyond `edge`, and returns whether a view came in. */
+  fun catchThrow(edge: Int, bytes: ByteArray): Boolean = PhysicsCore.catchThrow(world, edge, bytes)
 
   /** Writes each view's pose into `poses`, which must have three floats per view. */
   fun writePoses(poses: FloatArray) = PhysicsCore.writePoses(world, poses)

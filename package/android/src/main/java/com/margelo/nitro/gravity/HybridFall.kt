@@ -40,8 +40,11 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
   /** The promise of the views' way back, once it has begun. Restoring again returns it. */
   private var restoration: Promise<Unit>? = null
 
-  /** The pair views are thrown through, once an edge is open, until the fall is restored. */
-  private var pair: HybridPair? = null
+  /** The group views are thrown through, once an edge is open, until the fall is restored. */
+  private var group: HybridGroup? = null
+
+  /** The id of the phone each open edge faces, by `Edge.value`. */
+  private val neighbours = mutableMapOf<Int, String>()
 
   private val grabbing =
     object : GrabGestureDelegate {
@@ -182,24 +185,29 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
     updateSoundUse()
   }
 
-  override fun openEdge(edge: Edge, pair: HybridPairSpec, gap: Double) {
+  override fun openEdge(edge: Edge, group: HybridGroupSpec, phone: String, gap: Double) {
     checkMainThread()
     check(restoration == null) { "An edge can't open while the fall is being restored." }
-    check(this.pair == null) { "A fall opens one edge." }
+    check(edge.value !in neighbours) { "An edge opens once." }
     require(gap.isFinite() && gap >= 0) { "A gap must be a finite number of centimetres, 0 or more." }
-    require(pair is HybridPair) { "Only a pair from Gravity.pair can open an edge." }
+    require(group is HybridGroup) { "Only a group from Gravity.join can open an edge." }
+    require(this.group == null || this.group === group) { "A fall's edges open onto one group." }
+    require(phone != group.id) { "An edge opens onto another phone, not this one." }
     // Layout's units are density-independent pixels: the screen's real pixels over its density.
     val metrics = root.resources.displayMetrics
     world.openEdge(edge.value, metrics.xdpi / metrics.density / CENTIMETRES_PER_INCH, gap.toFloat())
-    this.pair = pair
-    pair.catcher = this
+    neighbours[edge.value] = phone
+    this.group = group
+    group.catcher = this
     wake()
   }
 
-  /** Catches a view the other phone threw, unless the views are on their way home. */
-  internal fun catchThrow(bytes: ByteArray) {
+  /** Catches a view the phone `from` threw, through the edge facing it, unless none does or the views are going home. */
+  internal fun catchThrow(bytes: ByteArray, from: String) {
     checkMainThread()
-    if (restoration != null || !world.catchThrow(bytes)) return
+    if (restoration != null) return
+    val edge = neighbours.entries.firstOrNull { it.value == from }?.key ?: return
+    if (!world.catchThrow(edge, bytes)) return
     wake()
   }
 
@@ -281,8 +289,9 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
     blackHoleGesture = null
     slingBand?.remove()
     slingBand = null
-    if (pair?.catcher === this) pair?.catcher = null
-    pair = null
+    if (group?.catcher === this) group?.catcher = null
+    group = null
+    neighbours.clear()
     updateSoundUse()
     return promise
   }
@@ -369,13 +378,15 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
   }
 
   /**
-   * Sends each view thrown out through the open edge to the other phone, or, while none is linked, catches it straight
-   * back, so it comes in again where it went out.
+   * Sends each view thrown out through an open edge to the phone beyond it, or, while that phone isn't linked, catches
+   * it straight back, so it comes in again where it went out.
    */
   private fun sendThrows() {
     while (true) {
-      val bytes = world.takeThrow() ?: return
-      if (pair?.send(bytes) != true) world.catchThrow(bytes)
+      val thrown = world.takeThrow() ?: return
+      val phone = neighbours[thrown.edge]
+      val isSent = phone != null && group?.sendThrow(thrown.bytes, phone) == true
+      if (!isSent) world.catchThrow(thrown.edge, thrown.bytes)
     }
   }
 
