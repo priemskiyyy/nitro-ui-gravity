@@ -1,5 +1,5 @@
 import { registerApp } from "nitro-ui-renderer";
 
-import App from "App";
+import Root from "Root";
 
-registerApp(App);
+registerApp(Root);

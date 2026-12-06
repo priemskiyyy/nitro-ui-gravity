@@ -20,7 +20,12 @@ const ScreenTab: React.FunctionComponent<ScreenTabProps> = ({
 
   return (
     <View
-      layout={{ flex: 1, alignItems: "center", justifyContent: "center" }}
+      layout={{
+        flexGrow: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingHorizontal: 4,
+      }}
       style={{
         background: isSelected ? COLORS.INK : "#00000000",
         cornerRadius: 16,
@@ -28,8 +33,9 @@ const ScreenTab: React.FunctionComponent<ScreenTabProps> = ({
       gestureRecognizers={tap}
     >
       <Text
-        fontSize={14}
+        fontSize={13}
         fontWeight="semibold"
+        numberOfLines={1}
         color={isSelected ? COLORS.WHITE : COLORS.INK}
       >
         {label}

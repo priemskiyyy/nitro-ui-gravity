@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { type Edge, type Fall, Gravity, type Pair } from "nitro-ui-gravity";
+import { type Fall, Gravity } from "nitro-ui-gravity";
 import { AnimationCurve, type ViewRef } from "nitro-ui-renderer";
 import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 
 import { useFallSettings } from "hooks/useFallSettings";
 import type { Mount, Size, Spot } from "types/Mount";
+import type { Opening } from "types/Opening";
 import { assertUnreachable } from "utils/assertUnreachable";
 import { centreOf } from "utils/centreOf";
 
@@ -25,16 +26,13 @@ type PieceOptions = { mount?: Mount; density?: number };
 /** Whether a drop loosens the screws, so screwed pieces hang from them instead of falling. */
 type DropOptions = { isLoose: boolean };
 
-/** The edge a drop opens onto the other phone, the pair linking them, and how far apart the screens are, in centimetres. */
-type Opening = { edge: Edge; pair: Pair; gap: number };
-
 type PileOptions = {
   /** Whether a drop throws everything into the air before it falls. */
   shouldToss: boolean;
   /** Whether a drop stops every piece's spin, so a stack laid out to stand stands until something knocks it. */
   shouldSteady: boolean;
-  /** The edge a drop opens onto the other phone, if any, so pieces are thrown across. */
-  opening: Opening | null;
+  /** The edges a drop opens onto other phones, so pieces are thrown across. */
+  openings: Opening[];
 };
 
 /** The most showers of confetti at once: a hundred emoji on top of the screen's own views. */
@@ -103,7 +101,11 @@ const holdPiece = (
  * pins, screwed ones from their screws once the screws are loosened, and linked ones from the pieces they're linked
  * to. Showers of confetti join the same fall, and fade away as it's put back.
  */
-export const usePile = ({ shouldToss, shouldSteady, opening }: PileOptions) => {
+export const usePile = ({
+  shouldToss,
+  shouldSteady,
+  openings,
+}: PileOptions) => {
   const pieces = useRef(new Map<string, Piece>());
   /** The views in the fall now, to tell a shower's views from them. */
   const falling = useRef(new Set<NativeView>());
@@ -143,9 +145,9 @@ export const usePile = ({ shouldToss, shouldSteady, opening }: PileOptions) => {
         hanging.add(id);
       }
     }
-    // Opened once every piece is held, so pieces laid out beyond the edge wait there for the other phone.
-    if (opening !== null) {
-      fall.openEdge(opening.edge, opening.pair, opening.gap);
+    // Opened once every piece is held, so pieces laid out off the screen wait there for another phone.
+    for (const opening of openings) {
+      fall.openEdge(opening.edge, opening.group, opening.phone, opening.gap);
     }
     falling.current = new Set(views);
     setHeld(hanging);

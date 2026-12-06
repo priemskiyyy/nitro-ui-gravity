@@ -1,36 +1,34 @@
-import { Platform } from "nitro-ui-core";
 import type { Edge } from "nitro-ui-gravity";
 
 import type { ThrowCard } from "types/ThrowCard";
 
-/**
- * The edge this phone throws through. The iPhone stands on the Galaxy's left, so the iPhone throws off its right edge
- * and the Galaxy off its left.
- */
-export const THROW_EDGE: Edge = Platform.select({
-  ios: "RIGHT",
-  android: "LEFT",
-});
-
-/** Whether this phone starts with the cards: the iPhone does, and the Galaxy waits for them. */
-export const hasCardsFirst = Platform.OS === "ios";
-
-/** How far apart the two screens are where they meet, in centimetres: both phones' bezels and a little air. */
+/** How far apart two screens are where they meet, in centimetres: both phones' bezels and a little air. */
 export const SCREEN_GAP = 1.5;
 
-/** Which way out through each edge is, along x. */
-const OUTWARD: Record<Edge, number> = { LEFT: -1, RIGHT: 1 };
-
 /**
- * How far a phone waiting for the cards lays them out, in points: beyond its open edge, past any screen's width, so
- * the fall starts them on the other phone.
+ * How far right of its place a phone without the cards lays each one out, in points: off the screen to the left,
+ * past any phone's width, so when an edge opens the cards start on another phone.
  */
-export const WAITING_OFFSET = hasCardsFirst ? 0 : OUTWARD[THROW_EDGE] * 600;
+export const AWAY_OFFSET = -600;
+
+/** The edges, in the order the core numbers them. */
+export const EDGES: Edge[] = ["LEFT", "RIGHT", "TOP", "BOTTOM"];
+
+/** The edge that faces each edge on the phone beside, above or below. */
+export const FACING: Record<Edge, Edge> = {
+  LEFT: "RIGHT",
+  RIGHT: "LEFT",
+  TOP: "BOTTOM",
+  BOTTOM: "TOP",
+};
+
+/** The channel a phone tells the others on that it's bringing everything home, so they all do. */
+export const REWIND_CHANNEL = "throw:rewind";
 
 /**
- * The cards, from the top of the screen's content down. Fixed widths, narrower than either phone, give each card the
- * same size on both, so it doesn't grow or shrink as it crosses. Both phones list them in the same order, which is
- * how a throw names a card.
+ * The cards, from the top of the screen's content down. Fixed widths, narrower than any phone, give each card the
+ * same size on every phone, so it doesn't grow or shrink as it crosses. Every phone lists them in the same order,
+ * which is how a throw names a card.
  */
 export const THROW_CARDS: ThrowCard[] = [
   {

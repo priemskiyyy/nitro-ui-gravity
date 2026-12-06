@@ -1,5 +1,6 @@
 import type React from "react";
 import { useRef, useState } from "react";
+import { useChannel } from "@priemskiyyy/simulcast-react";
 import { useSafeAreaInsets, View, type ViewRef } from "nitro-ui-renderer";
 
 import ConfettiShower from "components/ConfettiShower";
@@ -9,10 +10,15 @@ import ScreenSwitcher from "components/ScreenSwitcher";
 import { BACKGROUND } from "constants/COLORS";
 import { CONTENT_TOP, CONTROL_BAR_TOP, SWITCHER_TOP } from "constants/LAYOUT";
 import { SCREENS } from "constants/SCREENS";
-import { SCREEN_GAP, THROW_EDGE } from "constants/THROW";
-import { usePair } from "hooks/usePair";
+import { REWIND_CHANNEL } from "constants/THROW";
 import { usePile } from "hooks/usePile";
+import { useThrowArrangement } from "hooks/useThrowArrangement";
+import type { Opening } from "types/Opening";
 import type { Screen } from "types/Screen";
+import { connectRealtime } from "utils/realtime";
+import { THROW_GROUP } from "constants/THROW_GROUP";
+
+const NO_OPENINGS: Opening[] = [];
 
 // Every screen fills the window, as UIKit sends a touch to a view only inside its parent, and a piece that fell out of
 // a smaller one would stop answering taps. A falling view is drawn above its siblings only, so the control bar and the
@@ -21,15 +27,27 @@ import type { Screen } from "types/Screen";
 const App: React.FunctionComponent = () => {
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>("HOME");
-  const pair = usePair();
+  const arrangement = useThrowArrangement();
+  const isThrowing = SCREENS[screen].canThrow;
   const pile = usePile({
     shouldToss: SCREENS[screen].shouldToss,
     shouldSteady: SCREENS[screen].shouldSteady,
-    opening:
-      SCREENS[screen].canThrow && pair.pair !== null
-        ? { edge: THROW_EDGE, pair: pair.pair, gap: SCREEN_GAP }
-        : null,
+    openings: isThrowing ? arrangement.openings : NO_OPENINGS,
   });
+
+  // A rewind on any phone brings every card home, to the phone holding them.
+  useChannel(REWIND_CHANNEL, () => {
+    if (isThrowing) {
+      void pile.bringHome();
+    }
+  });
+
+  const handleDropPress = () => {
+    if (isThrowing && pile.status === "FALLING") {
+      THROW_GROUP.publish(REWIND_CHANNEL, null);
+    }
+    pile.toggle();
+  };
   const root = useRef<ViewRef>(null);
 
   // From the middle of the floor, where the pile lies, so everything flies up.
@@ -50,7 +68,7 @@ const App: React.FunctionComponent = () => {
       return;
     }
     if (SCREENS[next].canThrow) {
-      pair.open();
+      connectRealtime();
     }
     pile.bringHome().then(
       () => {
@@ -67,8 +85,9 @@ const App: React.FunctionComponent = () => {
       <ScreenContent
         screen={screen}
         top={insets.top + CONTENT_TOP}
+        bottom={insets.bottom}
         pile={pile}
-        pair={pair}
+        arrangement={arrangement}
       />
       <View
         ref={pile.confettiLayer}
@@ -89,7 +108,7 @@ const App: React.FunctionComponent = () => {
         status={pile.status}
         mode={pile.mode}
         isSlowMotion={pile.isSlowMotion}
-        onDropPress={pile.toggle}
+        onDropPress={handleDropPress}
         onModePress={pile.cycleMode}
         onSlowMotionPress={pile.toggleSlowMotion}
         onRainPress={pile.rain}

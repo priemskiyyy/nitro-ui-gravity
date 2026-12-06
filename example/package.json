@@ -14,6 +14,8 @@
     "test:android": "nitro-ui test --platform android"
   },
   "dependencies": {
+    "@priemskiyyy/simulcast": "0.4.0",
+    "@priemskiyyy/simulcast-react": "0.4.0",
     "nitro-ui-cli": "0.3.0",
     "nitro-ui-core": "0.3.0",
     "nitro-ui-gravity": "workspace:*",
