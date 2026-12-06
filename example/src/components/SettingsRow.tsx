@@ -20,7 +20,7 @@ type SettingsRowProps = {
   /** What the row sets, at its end: a switch or a value. */
   children: React.ReactNode;
   ref: React.Ref<ViewRef>;
-  /** Tapping the row anywhere its control doesn't take the tap. */
+  /** Tapping the row's icon or labels, beside its control. */
   onPress: (view: NativeView) => void;
 };
 
