@@ -13,10 +13,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v cargo > /dev/null || source "$HOME/.cargo/env"
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
-ndk=${ANDROID_NDK_HOME:-$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)}
-objcopy=$(find "$ndk/toolchains/llvm/prebuilt" -path "*/bin/llvm-objcopy" | head -1)
+ndk=${ANDROID_NDK_HOME:-}
+# Without ANDROID_NDK_HOME, the newest NDK the SDK has. A missing folder ends in the message below, not in find's.
+if [ -z "$ndk" ] && [ -d "$sdk/ndk" ]; then
+  ndk=$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+fi
+objcopy=
+if [ -n "$ndk" ] && [ -d "$ndk/toolchains/llvm/prebuilt" ]; then
+  objcopy=$(find "$ndk/toolchains/llvm/prebuilt" -path "*/bin/llvm-objcopy" | head -1)
+fi
 if [ -z "$objcopy" ]; then
-  echo "No llvm-objcopy in the NDK at $ndk: set ANDROID_NDK_HOME" >&2
+  echo "No llvm-objcopy in the NDK at ${ndk:-$sdk/ndk}: set ANDROID_NDK_HOME" >&2
   exit 1
 fi
 library=libgravity_core.a
