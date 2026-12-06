@@ -26,7 +26,7 @@ export const FACING: Record<Edge, Edge> = {
 export const REWIND_CHANNEL = "throw:rewind";
 
 /**
- * The cards, from the top of the screen's content down. Fixed widths, narrower than any phone, give each card the
+ * The cards, from the top of the screen's content down, below the title, what to do next and the button to deal. Fixed widths, narrower than any phone, give each card the
  * same size on every phone, so it doesn't grow or shrink as it crosses. Every phone lists them in the same order,
  * which is how a throw names a card.
  */
@@ -34,17 +34,17 @@ export const THROW_CARDS: ThrowCard[] = [
   {
     type: "WEATHER",
     id: "throw-weather",
-    placement: { left: 16, top: 96, width: 170 },
+    placement: { left: 16, top: 160, width: 170 },
   },
   {
     type: "MUSIC",
     id: "throw-music",
-    placement: { left: 198, top: 96, width: 170 },
+    placement: { left: 198, top: 160, width: 170 },
   },
   {
     type: "NOTIFICATION",
     id: "throw-notification",
-    placement: { left: 16, top: 262, width: 352 },
+    placement: { left: 16, top: 326, width: 352 },
   },
   {
     type: "APP_ICON",
@@ -52,7 +52,7 @@ export const THROW_CARDS: ThrowCard[] = [
     emoji: "📸",
     label: "Camera",
     colors: ["#5ef0a0", "#18c6c0"],
-    placement: { left: 16, top: 350, width: 80 },
+    placement: { left: 16, top: 414, width: 80 },
   },
   {
     type: "APP_ICON",
@@ -60,7 +60,7 @@ export const THROW_CARDS: ThrowCard[] = [
     emoji: "🎧",
     label: "Music",
     colors: ["#ff8fb1", "#ffb347"],
-    placement: { left: 108, top: 350, width: 80 },
+    placement: { left: 108, top: 414, width: 80 },
   },
   {
     type: "APP_ICON",
@@ -68,7 +68,7 @@ export const THROW_CARDS: ThrowCard[] = [
     emoji: "🗺️",
     label: "Maps",
     colors: ["#6ec3ff", "#2f80ed"],
-    placement: { left: 200, top: 350, width: 80 },
+    placement: { left: 200, top: 414, width: 80 },
   },
   {
     type: "APP_ICON",
@@ -76,6 +76,6 @@ export const THROW_CARDS: ThrowCard[] = [
     emoji: "🎮",
     label: "Games",
     colors: ["#c29bff", "#ff8ad8"],
-    placement: { left: 292, top: 350, width: 80 },
+    placement: { left: 292, top: 414, width: 80 },
   },
 ];

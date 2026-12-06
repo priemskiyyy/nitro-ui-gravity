@@ -112,6 +112,17 @@ const ThrowScreen: React.FunctionComponent<ThrowScreenProps> = ({
           <DealButton onPress={arrangement.deal} />
         )}
       </View>
+      {THROW_CARDS.map((card) => (
+        <ThrowCardView
+          key={card.id}
+          card={card}
+          top={top}
+          offset={arrangement.hasCards ? 0 : AWAY_OFFSET}
+          ref={pile.register(card.id)}
+          onPress={pressCard(card.id)}
+        />
+      ))}
+      {/* Above the cards, so a card lying on an edge never keeps its bar from a tap. */}
       {EDGES.map((edge) => (
         <EdgeHandle
           key={edge}
@@ -122,16 +133,6 @@ const ThrowScreen: React.FunctionComponent<ThrowScreenProps> = ({
           onPress={() => {
             arrangement.press(edge);
           }}
-        />
-      ))}
-      {THROW_CARDS.map((card) => (
-        <ThrowCardView
-          key={card.id}
-          card={card}
-          top={top}
-          offset={arrangement.hasCards ? 0 : AWAY_OFFSET}
-          ref={pile.register(card.id)}
-          onPress={pressCard(card.id)}
         />
       ))}
     </View>
