@@ -12,6 +12,12 @@ internal object PhysicsCore {
 
   @JvmStatic external fun add(world: Long, frames: FloatArray)
 
+  @JvmStatic external fun openEdge(world: Long, edge: Int, pointsPerCentimetre: Float, gap: Float)
+
+  @JvmStatic external fun takeThrow(world: Long, bytes: ByteArray): Boolean
+
+  @JvmStatic external fun catchThrow(world: Long, bytes: ByteArray): Boolean
+
   @JvmStatic external fun setGravity(world: Long, x: Float, y: Float)
 
   @JvmStatic external fun setGravityScale(world: Long, scale: Float)

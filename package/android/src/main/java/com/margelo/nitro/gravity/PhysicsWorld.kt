@@ -80,6 +80,23 @@ internal class PhysicsWorld(width: Float, height: Float, frames: FloatArray) {
   /** Simulates `seconds` more, and returns whether any view is still moving. */
   fun advance(seconds: Float): Boolean = PhysicsCore.advance(world, seconds)
 
+  /**
+   * Opens the wall along `edge`, as `Edge.value` numbers it, onto another phone's screen, which starts `gap`
+   * centimetres beyond it, on this screen of `pointsPerCentimetre`. Views going out through it are thrown, and views
+   * beyond it wait.
+   */
+  fun openEdge(edge: Int, pointsPerCentimetre: Float, gap: Float) =
+    PhysicsCore.openEdge(world, edge, pointsPerCentimetre, gap)
+
+  /** The bytes of the oldest view thrown out through the open edge that haven't been taken, if any. */
+  fun takeThrow(): ByteArray? {
+    val bytes = ByteArray(THROW_SIZE)
+    return if (PhysicsCore.takeThrow(world, bytes)) bytes else null
+  }
+
+  /** Catches a throw from the other phone, and returns whether a view came in. */
+  fun catchThrow(bytes: ByteArray): Boolean = PhysicsCore.catchThrow(world, bytes)
+
   /** Writes each view's pose into `poses`, which must have three floats per view. */
   fun writePoses(poses: FloatArray) = PhysicsCore.writePoses(world, poses)
 
@@ -96,5 +113,8 @@ internal class PhysicsWorld(width: Float, height: Float, frames: FloatArray) {
     /** How many floats a frame takes, and a pose. */
     const val FRAME_SIZE = 5
     const val POSE_SIZE = 3
+
+    /** How many bytes a throw takes, as `GRAVITY_THROW_SIZE` says. */
+    const val THROW_SIZE = 32
   }
 }

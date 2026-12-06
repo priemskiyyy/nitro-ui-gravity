@@ -140,6 +140,31 @@ JNIEXPORT jint JNICALL Java_com_margelo_nitro_gravity_PhysicsCore_impactIndex(JN
   return static_cast<jint>(gravity_world_impact(world(handle)).index);
 }
 
+JNIEXPORT void JNICALL Java_com_margelo_nitro_gravity_PhysicsCore_openEdge(JNIEnv *, jclass, jlong handle, jint edge,
+                                                                           jfloat pointsPerCentimetre, jfloat gap) {
+  gravity_world_open_edge(world(handle), static_cast<uint32_t>(edge), pointsPerCentimetre, gap);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_margelo_nitro_gravity_PhysicsCore_takeThrow(JNIEnv *env, jclass, jlong handle,
+                                                                                jbyteArray bytes) {
+  uint8_t buffer[GRAVITY_THROW_SIZE];
+  if (!gravity_world_take_throw(world(handle), buffer)) {
+    return JNI_FALSE;
+  }
+  env->SetByteArrayRegion(bytes, 0, GRAVITY_THROW_SIZE, reinterpret_cast<const jbyte *>(buffer));
+  return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_margelo_nitro_gravity_PhysicsCore_catchThrow(JNIEnv *env, jclass, jlong handle,
+                                                                                 jbyteArray bytes) {
+  if (env->GetArrayLength(bytes) != GRAVITY_THROW_SIZE) {
+    return JNI_FALSE;
+  }
+  uint8_t buffer[GRAVITY_THROW_SIZE];
+  env->GetByteArrayRegion(bytes, 0, GRAVITY_THROW_SIZE, reinterpret_cast<jbyte *>(buffer));
+  return gravity_world_catch(world(handle), buffer) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL Java_com_margelo_nitro_gravity_PhysicsCore_advance(JNIEnv *, jclass, jlong handle,
                                                                               jfloat seconds) {
   return gravity_world_advance(world(handle), seconds) ? JNI_TRUE : JNI_FALSE;

@@ -5,7 +5,7 @@ import com.margelo.nitro.core.callAndForget
 import com.margelo.nitro.renderer.HybridViewSpec
 import com.margelo.nitro.renderer.NativeView
 
-/** Drops views under physics, and reports shakes. NitroUI calls it on the main thread, where views live. */
+/** Drops views under physics, reports shakes, and links to another phone to throw views to. NitroUI calls it on the main thread, where views live. */
 class HybridGravity : HybridGravitySpec() {
   companion object : HybridGravitySpec.Companion {
     override fun drop(views: Array<HybridViewSpec>): HybridFallSpec {
@@ -23,6 +23,11 @@ class HybridGravity : HybridGravitySpec() {
           DeviceMotion.removeShakeListener(id)
         },
       )
+    }
+
+    override fun pair(): HybridPairSpec {
+      checkMainThread()
+      return HybridPair()
     }
   }
 }

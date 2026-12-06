@@ -40,6 +40,9 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
   /** The promise of the views' way back, once it has begun. Restoring again returns it. */
   private var restoration: Promise<Unit>? = null
 
+  /** The pair views are thrown through, once an edge is open, until the fall is restored. */
+  private var pair: HybridPair? = null
+
   private val grabbing =
     object : GrabGestureDelegate {
       override fun indexOfView(x: Float, y: Float): Int? = topmostViewAt(x, y)
@@ -179,6 +182,27 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
     updateSoundUse()
   }
 
+  override fun openEdge(edge: Edge, pair: HybridPairSpec, gap: Double) {
+    checkMainThread()
+    check(restoration == null) { "An edge can't open while the fall is being restored." }
+    check(this.pair == null) { "A fall opens one edge." }
+    require(gap.isFinite() && gap >= 0) { "A gap must be a finite number of centimetres, 0 or more." }
+    require(pair is HybridPair) { "Only a pair from Gravity.pair can open an edge." }
+    // Layout's units are density-independent pixels: the screen's real pixels over its density.
+    val metrics = root.resources.displayMetrics
+    world.openEdge(edge.value, metrics.xdpi / metrics.density / CENTIMETRES_PER_INCH, gap.toFloat())
+    this.pair = pair
+    pair.catcher = this
+    wake()
+  }
+
+  /** Catches a view the other phone threw, unless the views are on their way home. */
+  internal fun catchThrow(bytes: ByteArray) {
+    checkMainThread()
+    if (restoration != null || !world.catchThrow(bytes)) return
+    wake()
+  }
+
   override fun getFrameRate(): Double {
     checkMainThread()
     // The clock stops when the views start back.
@@ -257,6 +281,8 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
     blackHoleGesture = null
     slingBand?.remove()
     slingBand = null
+    if (pair?.catcher === this) pair?.catcher = null
+    pair = null
     updateSoundUse()
     return promise
   }
@@ -325,6 +351,7 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
     world.setJolt(DeviceMotion.joltX, DeviceMotion.joltY)
     val wasMoving = isMoving
     isMoving = world.advance(seconds.toFloat())
+    sendThrows()
     if (isMoving != wasMoving) clock?.rate = if (isMoving) ClockRate.MOVING else ClockRate.RESTING
     // The frame views come to rest in still draws them, since the steps that stopped them moved them a little.
     if (!isMoving && !wasMoving) {
@@ -339,6 +366,17 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
       view.move(poses[offset], poses[offset + 1], poses[offset + 2])
     }
     stretchBand()
+  }
+
+  /**
+   * Sends each view thrown out through the open edge to the other phone, or, while none is linked, catches it straight
+   * back, so it comes in again where it went out.
+   */
+  private fun sendThrows() {
+    while (true) {
+      val bytes = world.takeThrow() ?: return
+      if (pair?.send(bytes) != true) world.catchThrow(bytes)
+    }
   }
 
   /**
@@ -368,6 +406,8 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
   companion object : HybridFallSpec.Companion {
     /** How long views take to fly home when the fall is restored, and to settle into place after a rewind. */
     private const val RESTORE_MILLISECONDS = 700L
+
+    private const val CENTIMETRES_PER_INCH = 2.54f
     private const val SETTLE_MILLISECONDS = 300L
     /** How springy the way home is, as iOS animates it. */
     private const val DAMPING_RATIO = 0.72f
