@@ -5,11 +5,15 @@ import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 import { COLORS } from "constants/COLORS";
 import { SOFT_SHADOW } from "constants/SHADOWS";
 import { useTapGesture } from "hooks/useTapGesture";
+import type { Placement } from "types/Placement";
+import { placedLayout } from "utils/placedLayout";
 
 type AppIconProps = {
   emoji: string;
   label: string;
   colors: [string, string];
+  /** Where the icon goes, if the screen places it itself rather than in a row. */
+  placement?: Placement;
   ref: React.Ref<ViewRef>;
   onPress: (view: NativeView) => void;
 };
@@ -18,6 +22,7 @@ const AppIcon: React.FunctionComponent<AppIconProps> = ({
   emoji,
   label,
   colors,
+  placement,
   ref,
   onPress,
 }) => {
@@ -26,7 +31,11 @@ const AppIcon: React.FunctionComponent<AppIconProps> = ({
   return (
     <View
       ref={ref}
-      layout={{ width: "22%", alignItems: "center", gap: 6 }}
+      layout={{
+        ...placedLayout(placement, "22%"),
+        alignItems: "center",
+        gap: 6,
+      }}
       gestureRecognizers={tap}
     >
       <View

@@ -5,13 +5,18 @@ import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 import { COLORS } from "constants/COLORS";
 import { SOFT_SHADOW } from "constants/SHADOWS";
 import { useTapGesture } from "hooks/useTapGesture";
+import type { Placement } from "types/Placement";
+import { placedLayout } from "utils/placedLayout";
 
 type MusicWidgetProps = {
+  /** Where the widget goes, if the screen places it itself rather than in a row. */
+  placement?: Placement;
   ref: React.Ref<ViewRef>;
   onPress: (view: NativeView) => void;
 };
 
 const MusicWidget: React.FunctionComponent<MusicWidgetProps> = ({
+  placement,
   ref,
   onPress,
 }) => {
@@ -21,7 +26,7 @@ const MusicWidget: React.FunctionComponent<MusicWidgetProps> = ({
     <View
       ref={ref}
       layout={{
-        width: "48%",
+        ...placedLayout(placement, "48%"),
         height: 150,
         padding: 14,
         justifyContent: "space-between",

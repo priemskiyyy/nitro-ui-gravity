@@ -9,6 +9,8 @@ import ScreenSwitcher from "components/ScreenSwitcher";
 import { BACKGROUND } from "constants/COLORS";
 import { CONTENT_TOP, CONTROL_BAR_TOP, SWITCHER_TOP } from "constants/LAYOUT";
 import { SCREENS } from "constants/SCREENS";
+import { SCREEN_GAP, THROW_EDGE } from "constants/THROW";
+import { usePair } from "hooks/usePair";
 import { usePile } from "hooks/usePile";
 import type { Screen } from "types/Screen";
 
@@ -19,9 +21,14 @@ import type { Screen } from "types/Screen";
 const App: React.FunctionComponent = () => {
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>("HOME");
+  const pair = usePair();
   const pile = usePile({
     shouldToss: SCREENS[screen].shouldToss,
     shouldSteady: SCREENS[screen].shouldSteady,
+    opening:
+      SCREENS[screen].canThrow && pair.pair !== null
+        ? { edge: THROW_EDGE, pair: pair.pair, gap: SCREEN_GAP }
+        : null,
   });
   const root = useRef<ViewRef>(null);
 
@@ -42,6 +49,9 @@ const App: React.FunctionComponent = () => {
     if (next === screen) {
       return;
     }
+    if (SCREENS[next].canThrow) {
+      pair.open();
+    }
     pile.bringHome().then(
       () => {
         setScreen(next);
@@ -58,6 +68,7 @@ const App: React.FunctionComponent = () => {
         screen={screen}
         top={insets.top + CONTENT_TOP}
         pile={pile}
+        pair={pair}
       />
       <View
         ref={pile.confettiLayer}

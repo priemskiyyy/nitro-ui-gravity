@@ -5,13 +5,18 @@ import type { View as NativeView } from "nitro-ui-renderer/hybrids";
 import { COLORS } from "constants/COLORS";
 import { SOFT_SHADOW } from "constants/SHADOWS";
 import { useTapGesture } from "hooks/useTapGesture";
+import type { Placement } from "types/Placement";
+import { placedLayout } from "utils/placedLayout";
 
 type NotificationCardProps = {
+  /** Where the widget goes, if the screen places it itself rather than in a row. */
+  placement?: Placement;
   ref: React.Ref<ViewRef>;
   onPress: (view: NativeView) => void;
 };
 
 const NotificationCard: React.FunctionComponent<NotificationCardProps> = ({
+  placement,
   ref,
   onPress,
 }) => {
@@ -21,7 +26,7 @@ const NotificationCard: React.FunctionComponent<NotificationCardProps> = ({
     <View
       ref={ref}
       layout={{
-        width: "100%",
+        ...placedLayout(placement, "100%"),
         height: 72,
         padding: 14,
         flexDirection: "row",
