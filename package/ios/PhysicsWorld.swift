@@ -135,26 +135,27 @@ final class PhysicsWorld {
 
   /// Opens the wall along `edge` onto another phone's screen, which starts `gap` centimetres beyond it, on this screen
   /// of `pointsPerCentimetre`. Once it's open, views going out through it are thrown, and views beyond it wait.
-  func openEdge(_ edge: Edge, pointsPerCentimetre: Double, gap: Double) {
-    gravity_world_open_edge(world, edge.core, Float(pointsPerCentimetre), Float(gap))
+  func openEdge(_ edge: UInt32, pointsPerCentimetre: Double, gap: Double) {
+    gravity_world_open_edge(world, edge, Float(pointsPerCentimetre), Float(gap))
   }
 
   /// The bytes of the oldest view thrown out through the open edge that haven't been taken, if any, to send to the
   /// other phone.
-  func takeThrow() -> [UInt8]? {
+  func takeThrow() -> (edge: UInt32, bytes: [UInt8])? {
+    var edge = UInt32.max
     var bytes = [UInt8](repeating: 0, count: Int(GRAVITY_THROW_SIZE))
     let wasTaken = bytes.withUnsafeMutableBufferPointer { bytes in
       // A buffer of a throw's size, never empty, always has an address.
-      gravity_world_take_throw(world, bytes.baseAddress!)
+      gravity_world_take_throw(world, &edge, bytes.baseAddress!)
     }
-    return wasTaken ? bytes : nil
+    return wasTaken ? (edge, bytes) : nil
   }
 
-  /// Catches a throw from the other phone, `GRAVITY_THROW_SIZE` bytes, and returns whether a view came in.
-  func catchThrow(_ bytes: [UInt8]) -> Bool {
+  /// Catches a throw from the phone beyond `edge`, `GRAVITY_THROW_SIZE` bytes, and returns whether a view came in.
+  func catchThrow(_ bytes: [UInt8], through edge: UInt32) -> Bool {
     precondition(bytes.count == Int(GRAVITY_THROW_SIZE), "a throw is GRAVITY_THROW_SIZE bytes")
     return bytes.withUnsafeBufferPointer { bytes in
-      gravity_world_catch(world, bytes.baseAddress!)
+      gravity_world_catch(world, edge, bytes.baseAddress!)
     }
   }
 

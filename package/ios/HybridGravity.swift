@@ -19,8 +19,11 @@ final class HybridGravity: HybridGravitySpec {
     })
   }
 
-  static func pair() throws -> any HybridPairSpec {
+  static func join(group: String) throws -> any HybridGroupSpec {
     dispatchPrecondition(condition: .onQueue(.main))
-    return try HybridPair()
+    guard HybridGroup.isName(group) else {
+      throw RuntimeError("A group's name is 1 to 20 letters, digits and dashes.")
+    }
+    return try HybridGroup(group: group)
   }
 }

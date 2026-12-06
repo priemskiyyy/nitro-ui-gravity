@@ -35,8 +35,10 @@ final class HybridFall: HybridFallSpec {
   private var isMoving = true
   /// The promise of the views' way back, once it has begun. Restoring again returns it.
   private var restoration: (any Promise<Void>)?
-  /// The pair views are thrown through, once an edge is open, until the fall is restored.
-  private var pair: HybridPair?
+  /// The group views are thrown through, once an edge is open, until the fall is restored.
+  private var group: HybridGroup?
+  /// The id of the phone each open edge faces, by the edge as GravityCore numbers it.
+  private var neighbours: [UInt32: String] = [:]
 
   init(views: [any HybridViewSpec], in window: UIWindow) throws {
     self.window = window
@@ -182,30 +184,41 @@ final class HybridFall: HybridFallSpec {
     updateSoundUse()
   }
 
-  func openEdge(edge: Edge, pair: any HybridPairSpec, gap: Double) throws {
+  func openEdge(edge: Edge, group: any HybridGroupSpec, phone: String, gap: Double) throws {
     dispatchPrecondition(condition: .onQueue(.main))
     guard restoration == nil else {
       throw RuntimeError("An edge can't open while the fall is being restored.")
     }
-    guard self.pair == nil else {
-      throw RuntimeError("A fall opens one edge.")
+    guard neighbours[edge.core] == nil else {
+      throw RuntimeError("An edge opens once.")
     }
     guard gap.isFinite, gap >= 0 else {
       throw RuntimeError("A gap must be a finite number of centimetres, 0 or more.")
     }
-    guard let pair = pair as? HybridPair, let window else {
-      throw RuntimeError("Only a pair from Gravity.pair can open an edge.")
+    guard let group = group as? HybridGroup, let window else {
+      throw RuntimeError("Only a group from Gravity.join can open an edge.")
     }
-    world.openEdge(edge, pointsPerCentimetre: window.screen.pointsPerCentimetre, gap: gap)
-    self.pair = pair
-    pair.catcher = self
+    guard self.group == nil || self.group === group else {
+      throw RuntimeError("A fall's edges open onto one group.")
+    }
+    guard phone != group.id else {
+      throw RuntimeError("An edge opens onto another phone, not this one.")
+    }
+    world.openEdge(edge.core, pointsPerCentimetre: window.screen.pointsPerCentimetre, gap: gap)
+    neighbours[edge.core] = phone
+    self.group = group
+    group.catcher = self
     wake()
   }
 
-  /// Catches a view the other phone threw, unless the views are on their way home.
-  func catchThrow(_ bytes: [UInt8]) {
+  /// Catches a view the phone `phone` threw, through the edge facing it, unless no edge faces it or the views are on
+  /// their way home.
+  func catchThrow(_ bytes: [UInt8], from phone: String) {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard restoration == nil, world.catchThrow(bytes) else {
+    guard restoration == nil,
+      let edge = neighbours.first(where: { $0.value == phone })?.key,
+      world.catchThrow(bytes, through: edge)
+    else {
       return
     }
     wake()
@@ -290,10 +303,11 @@ final class HybridFall: HybridFallSpec {
     blackHoleGesture = nil
     slingBand?.remove()
     slingBand = nil
-    if pair?.catcher === self {
-      pair?.catcher = nil
+    if group?.catcher === self {
+      group?.catcher = nil
     }
-    pair = nil
+    group = nil
+    neighbours = [:]
     updateSoundUse()
     return promise
   }
@@ -380,12 +394,13 @@ final class HybridFall: HybridFallSpec {
     stretchBand()
   }
 
-  /// Sends each view thrown out through the open edge to the other phone, or, while none is linked, catches it straight
-  /// back, so it comes in again where it went out.
+  /// Sends each view thrown out through an open edge to the phone beyond it, or, while that phone isn't linked, catches
+  /// it straight back, so it comes in again where it went out.
   private func sendThrows() {
-    while let bytes = world.takeThrow() {
-      if pair?.send(throw: bytes) != true {
-        _ = world.catchThrow(bytes)
+    while let thrown = world.takeThrow() {
+      let isSent = neighbours[thrown.edge].map { group?.send(throw: thrown.bytes, to: $0) == true } ?? false
+      if !isSent {
+        _ = world.catchThrow(thrown.bytes, through: thrown.edge)
       }
     }
   }
