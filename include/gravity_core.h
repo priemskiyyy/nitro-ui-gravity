@@ -6,12 +6,20 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // The Swift module that imports this header builds with C++ interoperability, which would otherwise expect
 // C++-mangled names that Rust doesn't export.
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/// The edges of the screen that can open onto another phone's, for `gravity_world_open_edge`.
+#define GRAVITY_EDGE_LEFT 0u
+#define GRAVITY_EDGE_RIGHT 1u
+
+/// How many bytes a throw takes, for `gravity_world_take_throw` and `gravity_world_catch`.
+#define GRAVITY_THROW_SIZE 32
 
 /// The physics of one fall, opaque to C.
 typedef struct GravityWorld GravityWorld;
@@ -125,6 +133,19 @@ bool gravity_world_advance(GravityWorld *_Nonnull world, float seconds);
 
 /// Writes each view's pose into `poses`, which has room for `count`, one per view, in the order of the frames.
 void gravity_world_write_poses(const GravityWorld *_Nonnull world, GravityPose *_Nullable poses, size_t count);
+
+/// Opens the wall along `edge`, `GRAVITY_EDGE_LEFT` or `GRAVITY_EDGE_RIGHT`, onto another phone's screen, which starts
+/// `gap` centimetres beyond it, on this screen of `points_per_centimetre`. A view whose centre then goes out through
+/// it, moving out, is thrown, and a view already beyond it waits there, out of the world, until it's caught.
+void gravity_world_open_edge(GravityWorld *_Nonnull world, uint32_t edge, float points_per_centimetre, float gap);
+
+/// Takes the oldest throw not taken yet, writes its `GRAVITY_THROW_SIZE` bytes to `bytes`, and returns whether there
+/// was one: the bytes to send to the other phone.
+bool gravity_world_take_throw(GravityWorld *_Nonnull world, uint8_t *_Nonnull bytes);
+
+/// Catches the throw in the `GRAVITY_THROW_SIZE` bytes at `bytes`, from the other phone: the view comes in through
+/// the open edge where it left the other screen, as fast in centimetres. Returns whether it was caught.
+bool gravity_world_catch(GravityWorld *_Nonnull world, const uint8_t *_Nonnull bytes);
 
 #ifdef __cplusplus
 }

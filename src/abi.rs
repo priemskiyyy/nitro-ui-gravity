@@ -7,8 +7,18 @@ use std::slice;
 
 use rapier2d::prelude::Vector;
 
+use crate::throw::{THROW_SIZE, Throw};
+use crate::world::{Edge, Motion, World};
 pub use crate::world::{Impact as GravityImpact, Pose as GravityPose, Rect as GravityFrame};
-use crate::world::{Motion, World};
+
+/// The left edge of the screen, for `gravity_world_open_edge`.
+pub const GRAVITY_EDGE_LEFT: u32 = 0;
+
+/// The right edge of the screen, for `gravity_world_open_edge`.
+pub const GRAVITY_EDGE_RIGHT: u32 = 1;
+
+/// How many bytes a throw takes, for `gravity_world_take_throw` and `gravity_world_catch`.
+pub const GRAVITY_THROW_SIZE: usize = THROW_SIZE;
 
 /// The physics of one fall. C sees it only through a pointer.
 pub struct GravityWorld(World);
@@ -348,6 +358,82 @@ pub unsafe extern "C" fn gravity_world_write_poses(world: *const GravityWorld, p
     // SAFETY: the caller promises room for `count` poses at `poses`.
     let poses = unsafe { slice_or_empty_mut(poses, count) };
     world.write_poses(poses);
+}
+
+/// Opens the wall along `edge`, `GRAVITY_EDGE_LEFT` or `GRAVITY_EDGE_RIGHT`, onto another phone's screen, which starts
+/// `gap` centimetres beyond it. `points_per_centimetre` is this screen's, so throws carry real lengths and speeds.
+///
+/// A view whose centre then goes out through the edge, moving out, is thrown: `gravity_world_take_throw` gives the
+/// throw to send, and the view flies straight on until it's off the screen, then waits beyond it until
+/// `gravity_world_catch` brings it back. A view already beyond the edge when it opens waits the same way. Any other
+/// edge, a second edge, a scale that isn't finite and more than 0, or a gap that's negative or isn't finite aborts the
+/// process.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_open_edge(
+    world: *mut GravityWorld,
+    edge: u32,
+    points_per_centimetre: f32,
+    gap: f32,
+) {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    world.open_edge(edge_named(edge), points_per_centimetre, gap);
+}
+
+/// Takes the oldest throw not taken yet, writes its `GRAVITY_THROW_SIZE` bytes to `bytes`, and returns whether there
+/// was one. Without one, `bytes` is left as it is.
+///
+/// The bytes are the wire format both phones share: `GTH1`, then the view's index and the fall's number of views as
+/// unsigned 32-bit integers, then as 32-bit floats how high its centre was above the floor and how fast it was going
+/// out, in centimetres and centimetres a second, how fast it was falling, how far it had turned and how fast it was
+/// turning, in radians, clockwise. Everything is little-endian.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call. `bytes` must point to
+/// room for `GRAVITY_THROW_SIZE` bytes that nothing else uses.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_take_throw(world: *mut GravityWorld, bytes: *mut u8) -> bool {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    let Some(throw) = world.take_throw() else {
+        return false;
+    };
+    // SAFETY: the caller promises room for `GRAVITY_THROW_SIZE` bytes at `bytes`, and bytes need no alignment.
+    let bytes = unsafe { &mut *bytes.cast::<[u8; THROW_SIZE]>() };
+    *bytes = throw.to_bytes();
+    true
+}
+
+/// Catches the throw in the `GRAVITY_THROW_SIZE` bytes at `bytes`, from the other phone: the view comes in through the
+/// open edge where its centre left the other screen, at the same height above the floor and as fast, in centimetres.
+/// Returns whether it was caught: bytes that aren't a throw, and a throw from a fall of a different number of views,
+/// are left alone, as is any throw while no edge is open.
+///
+/// # Safety
+///
+/// `world` must come from `gravity_world_create`, and nothing else may use it during the call. `bytes` must point to
+/// `GRAVITY_THROW_SIZE` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gravity_world_catch(world: *mut GravityWorld, bytes: *const u8) -> bool {
+    // SAFETY: the caller promises a live world that only this call uses.
+    let GravityWorld(world) = unsafe { &mut *world };
+    // SAFETY: the caller promises `GRAVITY_THROW_SIZE` bytes at `bytes`, and bytes need no alignment.
+    let bytes = unsafe { &*bytes.cast::<[u8; THROW_SIZE]>() };
+    Throw::from_bytes(bytes).is_some_and(|throw| world.catch(&throw))
+}
+
+/// The edge `GRAVITY_EDGE_LEFT` or `GRAVITY_EDGE_RIGHT` name. Anything else is a bug in the caller, so it panics.
+fn edge_named(edge: u32) -> Edge {
+    match edge {
+        GRAVITY_EDGE_LEFT => Edge::Left,
+        GRAVITY_EDGE_RIGHT => Edge::Right,
+        _ => panic!("an edge is GRAVITY_EDGE_LEFT or GRAVITY_EDGE_RIGHT"),
+    }
 }
 
 /// The `count` values at `pointer`, or none. A slice needs a non-null pointer even when it's empty, and C callers
