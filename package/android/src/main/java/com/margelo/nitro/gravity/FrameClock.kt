@@ -52,6 +52,9 @@ internal class FrameClock(private val onFrame: (seconds: Double) -> Unit) : Chor
     onFrame(seconds)
     // The callback may have stopped the clock.
     if (!isRunning) return
+    // Or woken it, which asked for the next frame already. Choreographer would call back once for each request, so
+    // the frame asks only once.
+    choreographer.removeFrameCallback(this)
     if (rate == ClockRate.RESTING) {
       choreographer.postFrameCallbackDelayed(this, RESTING_DELAY_MILLISECONDS)
       return
