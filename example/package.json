@@ -7,9 +7,11 @@
     "postinstall": "nitro-ui prepare",
     "start": "nitro-ui start",
     "ios": "nitro-ui ios",
+    "android": "nitro-ui android",
     "device": "node scripts/device.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "nitro-ui test --platform ios"
+    "test": "nitro-ui test --platform ios",
+    "test:android": "nitro-ui test --platform android"
   },
   "dependencies": {
     "nitro-ui-cli": "0.3.0",

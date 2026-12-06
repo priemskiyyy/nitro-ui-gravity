@@ -131,6 +131,78 @@ const renderShapes = async (shapes: Shape[]): Promise<ShapeScene> => {
   return { screen, views };
 };
 
+type MarkedBox = { box: ViewRef; marker: ViewRef };
+
+type MarkedBoxScreenProps = {
+  onBox: (view: ViewRef) => void;
+  onMarker: (view: ViewRef) => void;
+};
+
+/** Where the marked box sits, in points from the top left of the screen, with room around it to swing. */
+const MARKED_BOX_LEFT = 150;
+const MARKED_BOX_TOP = 200;
+const MARKER_SIZE = 4;
+
+// A box with a dot in its top right corner, which turns with the box.
+const MarkedBoxScreen: React.FunctionComponent<MarkedBoxScreenProps> = ({
+  onBox,
+  onMarker,
+}) => (
+  <View layout={{ flex: 1 }}>
+    <View
+      ref={(view) => {
+        if (view !== null) {
+          onBox(view);
+        }
+      }}
+      layout={{
+        position: "absolute",
+        left: MARKED_BOX_LEFT,
+        top: MARKED_BOX_TOP,
+        width: BOX_SIZE,
+        height: BOX_SIZE,
+      }}
+      style={{ background: "tomato" }}
+    >
+      <View
+        ref={(view) => {
+          if (view !== null) {
+            onMarker(view);
+          }
+        }}
+        layout={{
+          position: "absolute",
+          top: 0,
+          right: 0,
+          width: MARKER_SIZE,
+          height: MARKER_SIZE,
+        }}
+        style={{ background: "black" }}
+      />
+    </View>
+  </View>
+);
+
+const renderMarkedBox = async (): Promise<MarkedBox> => {
+  let box: ViewRef | undefined;
+  let marker: ViewRef | undefined;
+
+  await render(
+    <MarkedBoxScreen
+      onBox={(view) => {
+        box = view;
+      }}
+      onMarker={(view) => {
+        marker = view;
+      }}
+    />
+  );
+  if (box === undefined || marker === undefined) {
+    throw new Error("The marked box didn't render.");
+  }
+  return { box, marker };
+};
+
 const only = <Item,>(items: Item[], index: number): Item => {
   const item = items[index];
   if (item === undefined) {
@@ -158,6 +230,8 @@ const firstBox = (scene: Scene): ViewRef => {
 };
 
 // Settled boxes lie flat, so their frames are exact, but a fraction of a point either way is rounding.
+// Near rather than equal: Android lays views out on whole pixels, so at 2.8125 pixels a point, 140 points is laid out
+// at 140.09.
 const expectNear = (actual: number, expected: number) => {
   expect(Math.abs(actual - expected)).toBeLessThan(1);
 };
@@ -260,13 +334,13 @@ describe("Gravity.drop", () => {
     scene.movePile();
 
     await waitFor(() => {
-      expect(box.getFrame().y).toBe(140);
+      expectNear(box.getFrame().y, 140);
     });
     await waitFor(() => {
       expectNear(bottomOf(box), bottomOf(scene.screen));
     });
     await fall.restore();
-    expect(box.getFrameInWindow().y).toBe(140);
+    expectNear(box.getFrameInWindow().y, 140);
   });
 
   // While a pile sleeps, nothing is drawn unless layout moves a view, so this takes a separate path.
@@ -280,7 +354,7 @@ describe("Gravity.drop", () => {
     scene.movePile();
 
     await waitFor(() => {
-      expect(box.getFrame().y).toBe(140);
+      expectNear(box.getFrame().y, 140);
     });
     await waitUntilLanded(scene, box);
     await fall.restore();
@@ -294,6 +368,8 @@ describe("Gravity.drop", () => {
     ]);
     const ball = only(scene.views, 1);
     const fall = Gravity.drop(scene.views);
+    // Without their spin, a box would stay on the other, as its middle is over it. Spinning, it can tip off too.
+    fall.steady();
 
     // A turned view's frame is larger than the view, so its centre says where it rests.
     await waitFor(
@@ -469,9 +545,13 @@ describe("Fall.setBounciness", () => {
     const box = firstBox(scene);
     const fall = Gravity.drop([box]);
 
+    // Without its spin, the box lands flat. Turning, it lands on a corner on some screens' heights, and turns most of the
+    // bounce into spin: on a 923-point screen it rebounds half as high. It's watched long enough to see the bounce where
+    // long frames slow the fall down, as on an emulator drawing in software.
+    fall.steady();
     fall.setBounciness(0.9);
 
-    expect(await reboundOf(box, 1500)).toBeGreaterThan(2 * BOX_SIZE);
+    expect(await reboundOf(box, 2500)).toBeGreaterThan(2 * BOX_SIZE);
     await fall.restore();
   });
 
@@ -620,6 +700,60 @@ describe("Fall.pin", () => {
     const centre = centreOf(box);
     expect(Math.abs(centre.x - landed.x)).toBeLessThan(2);
     expect(Math.abs(centre.y - landed.y)).toBeLessThan(2);
+    await fall.restore();
+  });
+
+  // Hanging from its top left corner, a box turns an eighth of a turn clockwise, which takes its top right corner down
+  // and to the right of the pin. Pinned there instead, it hangs below that corner, as the point turns with the view.
+  it("pins a turned view at its own point", async () => {
+    const { box } = await renderMarkedBox();
+    const pin = box.getFrameInWindow();
+    const reach = BOX_SIZE / Math.SQRT2;
+    const fall = Gravity.drop([box]);
+    fall.steady();
+    fall.pin(box, 0, 0);
+    await waitFor(
+      () => {
+        expectNear(centreOf(box).x, pin.x);
+        expectNear(centreOf(box).y, pin.y + reach);
+      },
+      { timeout: 5000 }
+    );
+
+    fall.unpin(box);
+    fall.pin(box, BOX_SIZE, 0);
+
+    await waitFor(
+      () => {
+        expectNear(centreOf(box).x, pin.x + reach);
+        expectNear(centreOf(box).y, pin.y + 2 * reach);
+      },
+      { timeout: 5000 }
+    );
+    await fall.restore();
+  });
+
+  // The body's turn is drawn, the same way: hanging from its top left corner, the box's top right corner, where the dot
+  // is, is down and to the right of the pin. Drawn turning the other way, it would be up at the pin.
+  it("draws a view turned the way its body turns", async () => {
+    const { box, marker } = await renderMarkedBox();
+    const pin = box.getFrameInWindow();
+    const reach = BOX_SIZE / Math.SQRT2;
+    const fall = Gravity.drop([box]);
+    fall.steady();
+    fall.pin(box, 0, 0);
+
+    // The dot's middle is half a dot in from the corner, which the turn takes straight left.
+    await waitFor(
+      () => {
+        expectNear(
+          centreOf(marker).x,
+          pin.x + reach - MARKER_SIZE / Math.SQRT2
+        );
+        expectNear(centreOf(marker).y, pin.y + reach);
+      },
+      { timeout: 5000 }
+    );
     await fall.restore();
   });
 

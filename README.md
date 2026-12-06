@@ -3,13 +3,13 @@
 Shake the phone and a [NitroUI](https://nitro-ui.com) screen falls apart. Its views drop under real physics from [Rapier](https://rapier.rs), the Rust physics engine, and pile up at the bottom. Tilt the phone and the pile slides; shake it and the views rattle about like things in a box. Round views roll and pills rock, pinned views swing from their pins, joined views hang from each other like the links of a chain, and a fall rewinds home the way it came. Grab one and throw it, pull one back in a sling and let it fly, hold a finger on empty space to open a black hole that swirls everything in, and hear and feel every landing.
 
 > [!WARNING]
-> An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS only, and NitroUI itself is in alpha.
+> An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS and Android, and NitroUI itself is in alpha.
 
 <img alt="The demo app on an iPhone simulator, on its four screens, each falling. First Home, just dropped: a wrecking ball on a chain swings down from a girder at the top left, as the candy-coloured letters of GRAVITY fly about, and the widgets, a notification, app icons, a Tap me mid-air button, a switch and a frame-rate chip at 59 fps tip and tumble. Then Settings with its screws loosened: rows hang crooked, each from one of its screws, propped on each other, the last one tipped steeply. Then the Galton board, with coloured balls pouring through rows of pinned pegs towards the bins at the bottom. Last, the Tower blasted apart: pillars, slabs and green bug tiles fly up and away, while an orange ball still sits in a wooden slingshot on the left." src="docs/fall.png">
 
 ## Using it
 
-It isn't on npm, as it's an experiment. To try it in an app, pack it from this repo, which builds the Rust library for iOS first and needs the tools under [Build and test](#build-and-test), then add the tarball:
+It isn't on npm, as it's an experiment. To try it in an app, pack it from this repo, which builds the Rust library for iOS and Android first and needs the tools under [Build and test](#build-and-test), then add the tarball:
 
 ```sh
 git clone https://github.com/priemskiyyy/nitro-ui-gravity
@@ -17,7 +17,7 @@ cd nitro-ui-gravity/package && npm pack
 cd <your app> && pnpm add <path to>/nitro-ui-gravity/package/nitro-ui-gravity-0.1.0.tgz
 ```
 
-Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The tarball carries the Rust library built for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, so the app itself needs no Rust.
+Then run `nitro-ui prepare` (an app made with `create-nitro-ui` runs it on `pnpm install`) and rebuild the app. The tarball carries the Rust library built for iOS 16 and later, on devices and on simulators on Apple silicon and Intel Macs, and for Android 8 and later, on arm64 phones and emulators and on x86_64 emulators, so the app itself needs no Rust.
 
 ```tsx
 import { Gravity } from "nitro-ui-gravity";
@@ -60,8 +60,8 @@ The views stay real views while they fall. Physics moves them through their tran
 - **Layout while falling.** Layout can still move a view's place while it falls: the view stays where physics put it, and flies back to its new place. Don't change a falling view's scale, rotation or translation styles, though: restoring puts back the transform the view had when it was dropped.
 - **Shapes.** A view falls as its rectangle with its corners rounded by its `cornerRadius`, so a round view is a ball and a pill-shaped one a capsule. A view rounded on only some corners still falls rounded on all four.
 - **Fingers.** A finger that drags a falling view holds it by that point, and throws it when it lets go. A view in the sling flies the other way instead, unless it's let go within 20 points of where it sat, when it goes back in. A finger held still for a moment on empty space opens a black hole under it, which follows it and closes when it lifts. Taps, and touches on anything that takes touches of its own, like a button, reach the screen as they always did.
-- **Sound.** Knocks mix with other apps' audio and follow the silent switch. If the app hasn't set its audio session's category, the first knock sets it to ambient; an app that chose one keeps it.
-- **Simulators** have no motion sensors and no Taptic Engine. Gravity stays straight down, shakes never come and landings aren't felt, which is why the demo has a button for everything.
+- **Sound.** Knocks mix with other apps' audio. On iOS they follow the silent switch: if the app hasn't set its audio session's category, the first knock sets it to ambient, and an app that chose one keeps it. On Android they play as a game's sounds, at the media volume.
+- **Simulators** have no motion sensors and no Taptic Engine. Gravity stays straight down, shakes never come and landings aren't felt, which is why the demo has a button for everything. Android emulators have sensors you set by hand, and they start upright.
 
 ## How it works
 
@@ -88,6 +88,21 @@ The views stay real views while they fall. Physics moves them through their tran
 - **Bounciness.** Two touching things bounce as much as the bouncier of the two, and the walls don't bounce at all, so a view's own bounciness decides.
 - **Sensors.** One motion manager for the app, as Apple asks, running at 60 Hz only while a fall or a shake listener needs it. A shake is a jolt of more than 2 g on top of gravity, at most once a second.
 
+## On Android
+
+The same Rust core, built as a static library for each ABI and linked into NitroUI's runtime, under the same TypeScript spec. Kotlin does what Swift does on iOS, and where Android works differently:
+
+- **One call into Rust a frame, again.** Kotlin calls the core through a small JNI bridge, and the poses come back in one float array, three floats a view, without a copy. The frame clock is the Choreographer, and at rest it asks for a frame every 55 milliseconds, which comes to about 15 a second.
+- **A layer for each falling view.** On a Galaxy A14, a cheap phone with a MediaTek Helio G80 and a 60 Hz screen, views first fell at 12 to 25 frames a second. Android draws a view again through its new transform every frame, and text turned to a new angle misses the glyph cache, so every glyph was rasterized again, colour emoji decompressed too, and every box shadow blurred again. Now each falling view gets a hardware layer while it falls: it's drawn once and the layer turns, as iOS turns a view's backing store. The A14 holds 60 frames a second on all four screens, the Galton board's 98 bodies included, with one to three frames in a hundred late. A layer clips what's drawn outside its view, so a box shadow is cut to the view's outline until it lands.
+- **In the background**, a fallen screen costs the A14 no more than one still up: no frames are drawn and no motion is read.
+- **Above the rest.** A falling view is raised by a hundredth of a pixel, so Android draws it after its siblings, and the shadow that would cast is hidden.
+- **Touches.** Android has no gesture recognizers on the window, so the module sits in the activity window's callback while a fall is on, and sees every touch before the views do. A grab or a black hole that starts takes the rest of the touch, and the views see it cancelled.
+- **Points on views.** A pin's or a join's point is found from the view's pose, as its body has it, so a view's own scale doesn't count.
+- **The band** is drawn in the overlay of the view's parent, above every view in it, the slung one too, so its strands stop at the view's edge, as if they held it from behind.
+- **Taps back** through Android's haptic feedback, which needs no permission and follows the phone's own setting for touch vibration. It has no strength to set, so harder landings get firmer effects: three of them.
+- **Knocks** are eight AudioTracks holding the knock, and the rate each plays it at sets its pitch.
+- **Sensors.** Gravity and linear acceleration, which phones without a gyroscope, as many cheap ones are, still have, worked out from the accelerometer. A phone with only an accelerometer splits its reading with a low-pass filter. Android's signs are the opposite of iOS's, and the readings are in metres per second squared.
+
 ## The demo
 
 - Four screens, under the switcher at the top: **Home**, **Settings**, a **Board** and a **Tower**. Switching from a fallen screen rewinds it first.
@@ -102,20 +117,22 @@ The views stay real views while they fall. Physics moves them through their tran
 - Holding a finger on empty space opens a black hole. Drag it around and the pile follows.
 - The frame-rate chip reads `fall.getFrameRate()` four times a second, falling with the rest: the screen's rate while things move, about 15 once they rest, and 0 before the drop, since nothing runs.
 - The "Tap me mid-air" counter and the airplane switch keep working wherever they land.
+- A settings row takes taps on its icon and labels, beside its switch rather than around it: on Android, NitroUI fires a view's tap gesture along with its children's, so a switch's tap would press its row too.
+- The demo stays in portrait on Android too, as tilting the phone steers the pile. NitroUI 0.3 also leaves some views waiting on a layout after its activity is recreated, so a second recreation, such as turning the phone back, leaves the screen black.
 
 ## What's here
 
-| Path             |                                                                                                                                             |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`, `tests/` | The Rust crate: the world (`world.rs`) and its C functions (`abi.rs`), tested through those functions.                                      |
-| `include/`       | The C header and module map that Swift imports as `GravityCore`.                                                                            |
-| `package/`       | The Nitro module: its TypeScript spec (`src/`), the Swift that implements it (`ios/`) and `Package.swift`.                                  |
-| `example/`       | The demo app, and the module's tests, which run inside it (`__tests__/`).                                                                   |
-| `scripts/`       | `build-ios.sh` builds the crate into `package/Frameworks/GravityCore.xcframework`, and `third-party-notices.mjs` lists the crates it links. |
+| Path             |                                                                                                                                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`, `tests/` | The Rust crate: the world (`world.rs`) and its C functions (`abi.rs`), tested through those functions.                                                                                       |
+| `include/`       | The C header and module map that Swift imports as `GravityCore`.                                                                                                                             |
+| `package/`       | The Nitro module: its TypeScript spec (`src/`), the Swift (`ios/`) and the Kotlin and JNI (`android/`) that implement it, and `Package.swift`.                                               |
+| `example/`       | The demo app, with its iOS and Android projects, and the module's tests, which run inside it (`__tests__/`).                                                                                 |
+| `scripts/`       | `build-ios.sh` builds the crate into `package/Frameworks/GravityCore.xcframework`, `build-android.sh` into `package/android/libs`, and `third-party-notices.mjs` lists the crates they link. |
 
 ## Build and test
 
-Rust from [rustup](https://rustup.rs), Node 24, pnpm 10, [Bun](https://bun.sh) 1.4 (NitroUI's CLI runs on it) and Xcode.
+Rust from [rustup](https://rustup.rs), Node 24, pnpm 10, [Bun](https://bun.sh) 1.4 (NitroUI's CLI runs on it), and Xcode for iOS, or JDK 17 and the Android SDK with its NDK, as Android Studio installs them, for Android.
 
 ```sh
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
@@ -131,7 +148,19 @@ pnpm test --device <UDID>      # the module's tests, inside the demo on that sim
 pnpm device <team ID>          # a Release build on the iPhone connected by cable
 ```
 
-`xcrun simctl list devices` lists simulators with their UDIDs, and the team ID is in Xcode under Settings, Accounts. `npm pack` in `package/` builds the xcframework first, then packs what an app installs. After changing Cargo.lock, `node scripts/third-party-notices.mjs` writes the package's notices again.
+And for Android:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+scripts/build-android.sh       # the static libraries the module links
+cd example
+pnpm android --device <serial> --release   # builds the demo and opens it on that phone or emulator
+pnpm test:android --device <serial>        # the module's tests, inside the demo
+```
+
+`adb devices` lists phones and emulators with their serials. The tests expect gravity straight down, as on a simulator, so run them on an emulator or on a phone standing upright.
+
+`xcrun simctl list devices` lists simulators with their UDIDs, and the team ID is in Xcode under Settings, Accounts. `npm pack` in `package/` builds the xcframework and the Android libraries first, then packs what an app installs. After changing Cargo.lock, `node scripts/third-party-notices.mjs` writes the package's notices again.
 
 ## License
 

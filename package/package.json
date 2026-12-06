@@ -2,14 +2,15 @@
   "name": "nitro-ui-gravity",
   "version": "0.1.0",
   "private": true,
-  "description": "NitroUI views that fall under real physics, with Rapier in Rust: an experiment for iOS",
+  "description": "NitroUI views that fall under real physics, with Rapier in Rust: an experiment for iOS and Android",
   "keywords": [
     "nitro-ui",
     "physics",
     "rapier",
     "rust",
     "gravity",
-    "ios"
+    "ios",
+    "android"
   ],
   "homepage": "https://github.com/priemskiyyy/nitro-ui-gravity#readme",
   "bugs": {
@@ -35,6 +36,10 @@
     "ios",
     "src",
     "Frameworks/GravityCore.xcframework",
+    "android/src",
+    "android/jni",
+    "android/libs",
+    "android/nitro-ui.cmake",
     "README.md",
     "THIRD-PARTY-NOTICES.md"
   ],
@@ -44,7 +49,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "prepack": "../scripts/build-ios.sh && cp ../LICENSE LICENSE"
+    "prepack": "../scripts/build-ios.sh && ../scripts/build-android.sh && cp ../LICENSE LICENSE"
   },
   "publishConfig": {
     "access": "public"
