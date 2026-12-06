@@ -2,7 +2,7 @@ import { Android, type HybridObject, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
 import type { Edge } from "./Edge";
-import type { Pair } from "./Pair.nitro";
+import type { Group } from "./Group.nitro";
 
 /**
  * Views falling under physics, from the moment they're dropped until they're restored.
@@ -131,19 +131,24 @@ export declare class Fall extends HybridObject {
   setSoundVolume(volume: number): void;
 
   /**
-   * Opens the screen's `edge` onto the phone `pair` links to, standing beside this one with its screen `gap`
-   * centimetres away, its other edge facing this one. A view thrown or slid out through the edge leaves this screen
-   * and comes in on the other at the same height and speed, in real centimetres, turned and spinning as it was. A
-   * view the other phone throws comes in here the same way. While no phone is linked, a view that goes out comes
-   * straight back in.
+   * Opens the screen's `edge` onto `phone`, the id of a phone in `group`, lying next to this one with its screen `gap`
+   * centimetres away and its opposite edge facing this one: its left edge facing this one's right, or its bottom this
+   * one's top. A view thrown or slid out through the edge leaves this screen and comes in on that one at the same
+   * place along the edge and the same speed, in real centimetres, turned and spinning as it was. A view that phone
+   * throws comes in here the same way. While that phone isn't linked, a view that goes out comes straight back in.
    *
-   * Both phones must show the same views, dropped in the same order, as a throw names a view by its place in the
-   * fall. A view laid out beyond the edge when it opens is on the other phone: it waits there, out of the fall, until
-   * that phone throws it here. One edge opens at a time, and it stays open until the fall is restored.
+   * Each edge can open onto a phone of its own, all in one group, so phones can lie in a row, a stack or a cross. With
+   * the bottom open, views fall through it onto the phone below. Along a side edge, phones line up their bottoms, and
+   * along the top or the bottom, their middles.
    *
-   * @throws If an edge is open already, the gap is negative or isn't finite, or the fall is being restored.
+   * Every phone must show the same views, dropped in the same order, as a throw names a view by its place in the
+   * fall. A view laid out off the screen when an edge opens is on another phone: it waits, out of the fall, until a
+   * phone throws it here. Edges stay open until the fall is restored.
+   *
+   * @throws If `edge` is open already, `phone` is this phone's own id, `group` isn't the group an earlier edge
+   * opened onto, the gap is negative or isn't finite, or the fall is being restored.
    */
-  openEdge(edge: Edge, pair: Pair, gap: number): void;
+  openEdge(edge: Edge, group: Group, phone: string, gap: number): void;
 
   /**
    * How many frames a second the fall is drawn at, averaged over the last several: the screen's refresh rate while

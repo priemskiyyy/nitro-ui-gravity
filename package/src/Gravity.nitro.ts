@@ -2,7 +2,7 @@ import { Android, type HybridObject, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
 import type { Fall } from "./Fall.nitro";
-import type { Pair } from "./Pair.nitro";
+import type { Group } from "./Group.nitro";
 import type { ShakeSubscription } from "./ShakeSubscription";
 
 /** Drops NitroUI views under real physics, and tells when the phone is shaken. */
@@ -28,10 +28,13 @@ export declare class Gravity extends HybridObject {
   static addOnShakeListener(listener: () => void): ShakeSubscription;
 
   /**
-   * Starts looking for another phone running this app on the same Wi-Fi, and links to it once it's found, for falls
-   * to throw views across. Keep one pair at a time, and close it once it's no longer needed.
+   * Joins the group `group` of phones running this app on the same Wi-Fi: links to every other phone that joins a
+   * group of the same name, for falls to throw views between them. Phones in groups of other names don't link, so
+   * one app can keep separate groups apart. Keep one group at a time, and close it once it's no longer needed.
+   *
+   * @throws If `group` isn't 1 to 20 letters, digits and dashes.
    */
-  static pair(): Pair;
+  static join(group: string): Group;
 }
 
 export * from "#nitro/Gravity";

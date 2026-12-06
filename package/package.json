@@ -25,6 +25,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./simulcast": "./src/simulcast.ts",
     "./package.json": "./package.json"
   },
   "imports": {
@@ -53,5 +54,19 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@priemskiyyy/simulcast": "0.4.0",
+    "@types/react": "19.3.0",
+    "react": "19.3.0"
+  },
+  "peerDependencies": {
+    "@priemskiyyy/simulcast": ">=0.4.0 <0.5",
+    "react": ">=19.2.0 <20"
+  },
+  "peerDependenciesMeta": {
+    "@priemskiyyy/simulcast": {
+      "optional": true
+    }
   }
 }
