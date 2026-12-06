@@ -6,8 +6,9 @@ import android.view.ViewGroup
 import com.margelo.nitro.renderer.GestureHost
 
 /**
- * Whether the view drawn topmost at the point, in `view`'s own pixels, or anything it's in up to `view`, takes
- * touches of its own: a button, anything with a NitroUI gesture, or something that scrolls.
+ * Whether a touch at the point, in `view`'s own pixels, reaches something in `view` that takes touches of its own: a
+ * button, anything with a NitroUI gesture, or something that scrolls. As Android does, the views under the point are
+ * tried from the top down, and one that doesn't take the touch lets it through to those below.
  */
 internal fun takesTouches(view: View, x: Float, y: Float): Boolean {
   if (hasTouchHandling(view)) return true
@@ -25,7 +26,7 @@ internal fun takesTouches(view: View, x: Float, y: Float): Boolean {
       inverse.mapPoints(point)
     }
     if (point[0] < 0 || point[1] < 0 || point[0] >= child.width || point[1] >= child.height) continue
-    return takesTouches(child, point[0], point[1])
+    if (takesTouches(child, point[0], point[1])) return true
   }
   return false
 }
