@@ -14,9 +14,10 @@
 //! A body takes its view's shape: a rectangle with the view's corners rounded, which is a ball for a round view
 //! and a capsule for a pill.
 //!
-//! One side wall can open onto another phone's screen beside this one. A view whose centre goes out through it is
-//! thrown there: it leaves a [`Throw`] for the caller to send, flies on until it's off the screen, and then waits out
-//! of the world until the other phone throws it back.
+//! Each wall can open onto another phone's screen beside this one, above it or below it. A view whose centre goes out
+//! through an open wall is thrown there: it leaves a [`Throw`] for the caller to send, flies on until it's off the
+//! screen, and then waits out of the world until a phone throws it back. With the floor open, views fall through it
+//! onto the phone below, as if the two screens were one.
 
 use std::collections::VecDeque;
 
@@ -173,11 +174,43 @@ pub struct Impact {
     pub index: usize,
 }
 
-/// A side of the screen that can open onto another phone's.
+/// An edge of the screen, which can open onto another phone's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Left,
     Right,
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    /// The way out through the edge, with y down.
+    fn outward(self) -> Vector {
+        match self {
+            Self::Left => Vector::NEG_X,
+            Self::Right => Vector::X,
+            Self::Top => Vector::NEG_Y,
+            Self::Bottom => Vector::Y,
+        }
+    }
+
+    /// The way a throw measures along the edge: up a side edge, right along the top or the bottom.
+    fn along(self) -> Vector {
+        match self {
+            Self::Left | Self::Right => Vector::NEG_Y,
+            Self::Top | Self::Bottom => Vector::X,
+        }
+    }
+
+    /// Where the edge is among a world's openings.
+    fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+            Self::Top => 2,
+            Self::Bottom => 3,
+        }
+    }
 }
 
 /// Whether anything is still moving after an advance.
@@ -201,25 +234,39 @@ struct Body {
 enum Presence {
     /// In this world, as every view is until an edge opens.
     Here,
-    /// Thrown to the other phone: it flies straight on, through everything, until it's off the screen, so the part of
-    /// it still on this screen follows the part already on the other.
-    Leaving,
+    /// Thrown to another phone through an edge: it flies straight on, through everything, until it's off the screen, so
+    /// the part of it still on this screen follows the part already on the other.
+    Leaving(Edge),
     /// On the other phone, or waiting for it: out of the world, and drawn where it went, off the screen.
     Away,
 }
 
-/// The side walls, either of which can open onto another phone's screen.
-struct SideWalls {
+/// The walls along the edges, each of which can open onto another phone's screen.
+struct Walls {
     left: ColliderHandle,
     right: ColliderHandle,
+    top: ColliderHandle,
+    bottom: ColliderHandle,
 }
 
-/// The edge open onto another phone's screen, and what turns this screen's lengths into real ones.
+impl Walls {
+    fn along(&self, edge: Edge) -> ColliderHandle {
+        match edge {
+            Edge::Left => self.left,
+            Edge::Right => self.right,
+            Edge::Top => self.top,
+            Edge::Bottom => self.bottom,
+        }
+    }
+}
+
+/// An edge open onto another phone's screen, and what turns this screen's lengths into real ones.
 #[derive(Clone, Copy)]
 struct Opening {
     edge: Edge,
-    /// Where the edge is along x, in metres.
-    position: f32,
+    /// Where a throw measures from along the edge, in metres: the bottom of a side edge, or the middle of the top or
+    /// the bottom.
+    origin: Vector,
     /// How many of this screen's points make a centimetre.
     points_per_centimetre: f32,
     /// How far the other screen starts beyond this one's edge, in centimetres.
@@ -227,17 +274,14 @@ struct Opening {
 }
 
 impl Opening {
-    /// Which way out through the edge is along x: -1 for the left, 1 for the right.
-    fn outward(self) -> f32 {
-        match self.edge {
-            Edge::Left => -1.0,
-            Edge::Right => 1.0,
-        }
+    /// How far `point`, in metres, is out beyond the edge: below 0 while it's inside.
+    fn beyond(self, point: Vector) -> f32 {
+        (point - self.origin).dot(self.edge.outward())
     }
 
-    /// Whether `x`, in metres, is out beyond the edge.
-    fn is_beyond(self, x: f32) -> bool {
-        (x - self.position) * self.outward() > 0.0
+    /// How far along the edge `point` is, in metres, from where a throw measures.
+    fn along(self, point: Vector) -> f32 {
+        (point - self.origin).dot(self.edge.along())
     }
 
     fn to_centimetres(self, metres: f32) -> f32 {
@@ -270,7 +314,8 @@ pub struct World {
     physics: PhysicsWorld,
     /// The fixed body the walls belong to, which pins join views to.
     walls: RigidBodyHandle,
-    side_walls: SideWalls,
+    /// The walls' own colliders, which come out as their edges open.
+    edge_walls: Walls,
     /// The size of the area the views fall in, in metres.
     width: f32,
     height: f32,
@@ -298,10 +343,11 @@ pub struct World {
     /// and the index of the view it hit.
     impact: f32,
     impact_index: usize,
-    /// The edge open onto another phone, if one is.
-    opening: Option<Opening>,
-    /// The views thrown to the other phone that the caller hasn't taken yet, oldest first.
-    throws: VecDeque<Throw>,
+    /// The edges open onto other phones, in the order of [`Edge::index`].
+    openings: [Option<Opening>; 4],
+    /// The views thrown to other phones that the caller hasn't taken yet, oldest first, with the edges they went out
+    /// through.
+    throws: VecDeque<(Edge, Throw)>,
 }
 
 impl World {
@@ -321,11 +367,11 @@ impl World {
         physics.gravity = Vector::Y * GRAVITY;
         physics.integration_parameters.dt = STEP;
         let [width, height] = [width, height].map(|points| points / POINTS_PER_METRE);
-        let (walls, side_walls) = add_walls(&mut physics, width, height);
+        let (walls, edge_walls) = add_walls(&mut physics, width, height);
         let mut world = Self {
             physics,
             walls,
-            side_walls,
+            edge_walls,
             width,
             height,
             bodies: Vec::with_capacity(frames.len()),
@@ -342,7 +388,7 @@ impl World {
             velocities: Vec::with_capacity(frames.len()),
             impact: 0.0,
             impact_index: 0,
-            opening: None,
+            openings: [None; 4],
             throws: VecDeque::new(),
         };
         world.add(frames);
@@ -630,49 +676,54 @@ impl World {
     /// Opens the wall along `edge` onto another phone's screen, which starts `gap` centimetres beyond it, on this
     /// screen of `points_per_centimetre`. A view whose centre then goes out through the edge, moving out, is thrown:
     /// it leaves a [`Throw`] for [`World::take_throw`], flies straight on until it's off the screen, and waits beyond
-    /// it, out of the world, until [`World::catch`] brings it back. A view already beyond the edge when it opens waits
-    /// the same way, so one phone can start with views the other throws it.
+    /// it, out of the world, until [`World::catch`] brings it back. A view whose centre is off the screen when an edge
+    /// opens waits the same way, so one phone can start with the views the others throw it. Each edge can open once.
     ///
     /// # Panics
     ///
-    /// If an edge is open already, `points_per_centimetre` isn't finite and more than 0, or `gap` is negative or isn't
+    /// If `edge` is open already, `points_per_centimetre` isn't finite and more than 0, or `gap` is negative or isn't
     /// finite.
     pub fn open_edge(&mut self, edge: Edge, points_per_centimetre: f32, gap: f32) {
-        assert!(self.opening.is_none(), "a world opens one edge");
+        assert!(self.openings[edge.index()].is_none(), "an edge opens once");
         assert!(is_positive(points_per_centimetre), "a centimetre must be some points");
         assert!(gap.is_finite() && gap >= 0.0, "screens can't overlap");
-        let (wall, position) = match edge {
-            Edge::Left => (self.side_walls.left, 0.0),
-            Edge::Right => (self.side_walls.right, self.width),
+        self.physics.remove_collider(self.edge_walls.along(edge));
+        let [width, height] = [self.width, self.height];
+        let origin = match edge {
+            Edge::Left => Vector::new(0.0, height),
+            Edge::Right => Vector::new(width, height),
+            Edge::Top => Vector::new(width / 2.0, 0.0),
+            Edge::Bottom => Vector::new(width / 2.0, height),
         };
-        self.physics.remove_collider(wall);
-        let opening = Opening {
+        self.openings[edge.index()] = Some(Opening {
             edge,
-            position,
+            origin,
             points_per_centimetre,
             gap,
-        };
+        });
         for body in &mut self.bodies {
             let rigid_body = &mut self.physics.bodies[body.handle];
-            if opening.is_beyond(rigid_body.translation().x) {
+            let centre = rigid_body.translation();
+            let is_on_screen = (0.0..=width).contains(&centre.x) && (0.0..=height).contains(&centre.y);
+            if body.presence == Presence::Here && !is_on_screen {
                 rigid_body.set_enabled(false);
                 body.presence = Presence::Away;
             }
         }
-        self.opening = Some(opening);
     }
 
-    /// Takes the oldest throw the caller hasn't taken yet, for it to send to the other phone.
-    pub fn take_throw(&mut self) -> Option<Throw> {
+    /// Takes the oldest throw the caller hasn't taken yet, with the edge it went out through, for the caller to send to
+    /// the phone beyond that edge.
+    pub fn take_throw(&mut self) -> Option<(Edge, Throw)> {
         self.throws.pop_front()
     }
 
-    /// Catches a view the other phone threw: it comes in through the open edge where its centre left the other
-    /// screen, at the same height above the floor and as fast, in centimetres, as it went. It comes in at least at
-    /// [`MIN_THROW_SPEED`], and never above the ceiling or below the floor. Returns whether it was caught: a throw is
-    /// left alone if no edge is open, or it's from a fall of a different number of views.
-    pub fn catch(&mut self, throw: &Throw) -> bool {
-        let Some(opening) = self.opening else {
+    /// Catches a view another phone threw, through `edge`, the edge facing that phone: it comes in where its centre
+    /// left the other screen, at the same place along the edge and as fast, in centimetres, as it went. It comes in at
+    /// least at [`MIN_THROW_SPEED`], and never inside the walls along the edge. Returns whether it was caught: a throw
+    /// is left alone if `edge` isn't open, or it's from a fall of a different number of views.
+    pub fn catch(&mut self, edge: Edge, throw: &Throw) -> bool {
+        let Some(opening) = self.openings[edge.index()] else {
             return false;
         };
         if usize::try_from(throw.count) != Ok(self.bodies.len()) {
@@ -689,20 +740,24 @@ impl World {
             .compute_local_aabb()
             .half_extents();
         let (sine, cosine) = throw.angle.sin_cos();
+        let half_width = extent.x * cosine.abs() + extent.y * sine.abs();
         let half_height = extent.x * sine.abs() + extent.y * cosine.abs();
-        let floor = (self.height - half_height).max(self.height / 2.0);
-        let ceiling = half_height.min(self.height / 2.0);
         // The other screen's edge, which its centre was on, is the gap beyond this one's.
-        let x = opening.position + opening.outward() * opening.to_metres(opening.gap);
-        let y = (self.height - opening.to_metres(throw.height)).clamp(ceiling, floor);
+        let crossing = opening.origin
+            + edge.outward() * opening.to_metres(opening.gap)
+            + edge.along() * opening.to_metres(throw.along);
+        let centre = match edge {
+            Edge::Left | Edge::Right => Vector::new(crossing.x, between(crossing.y, half_height, self.height)),
+            Edge::Top | Edge::Bottom => Vector::new(between(crossing.x, half_width, self.width), crossing.y),
+        };
         let inward = opening.to_metres(throw.outward).max(MIN_THROW_SPEED);
         let rigid_body = &mut self.physics.bodies[body.handle];
         rigid_body.set_enabled(true);
         rigid_body.set_body_type(RigidBodyType::Dynamic, true);
-        rigid_body.set_translation(Vector::new(x, y), true);
+        rigid_body.set_translation(centre, true);
         rigid_body.set_rotation(Rotation::from_angle(throw.angle), true);
         rigid_body.set_linvel(
-            Vector::new(-opening.outward() * inward, opening.to_metres(throw.falling)),
+            -edge.outward() * inward + edge.along() * opening.to_metres(throw.sideways),
             true,
         );
         rigid_body.set_angvel(throw.spin, true);
@@ -786,63 +841,84 @@ impl World {
         self.hand_over();
     }
 
-    /// Throws each view whose centre has gone out through the open edge, moving out, to the other phone, and takes
+    /// Throws each view whose centre has gone out through an open edge, moving out, to the phone beyond it, and takes
     /// each thrown view that's off the screen out of the world.
     fn hand_over(&mut self) {
-        let Some(opening) = self.opening else {
+        let openings = self.openings;
+        if openings.iter().all(Option::is_none) {
             return;
-        };
+        }
         for index in 0..self.bodies.len() {
             match self.bodies[index].presence {
-                Presence::Here => self.throw_if_out(index, opening),
-                Presence::Leaving => self.put_away_if_gone(index, opening),
+                Presence::Here => {
+                    for opening in openings.into_iter().flatten() {
+                        if self.throw_if_out(index, opening) {
+                            break;
+                        }
+                    }
+                }
+                Presence::Leaving(edge) => {
+                    if let Some(opening) = openings[edge.index()] {
+                        self.put_away_if_gone(index, opening);
+                    }
+                }
                 Presence::Away => {}
             }
         }
     }
 
-    /// Throws the view at `index` to the other phone if its centre is out beyond the open edge and moving out: lets
-    /// go of it, keeps it flying straight on through everything, and leaves a throw for the caller to send.
-    fn throw_if_out(&mut self, index: usize, opening: Opening) {
+    /// Throws the view at `index` through `opening` if its centre is out beyond the edge and moving out: lets go of
+    /// it, keeps it flying straight on through everything, and leaves a throw for the caller to send. Returns whether
+    /// it was thrown.
+    fn throw_if_out(&mut self, index: usize, opening: Opening) -> bool {
+        let edge = opening.edge;
         let handle = self.bodies[index].handle;
         let body = &self.physics.bodies[handle];
         let velocity = body.linvel();
-        let outward = velocity.x * opening.outward();
-        if !opening.is_beyond(body.translation().x) || outward <= 0.0 {
-            return;
+        let outward = velocity.dot(edge.outward());
+        if opening.beyond(body.translation()) <= 0.0 || outward <= 0.0 {
+            return false;
         }
         self.unpin(index);
         if self.grab.as_ref().is_some_and(|grab| grab.body == handle) {
             self.release();
         }
         let outward = outward.max(MIN_THROW_SPEED);
+        let sideways = velocity.dot(edge.along());
         let body = &mut self.physics.bodies[handle];
         let throw = Throw {
             index: u32::try_from(index).expect("fewer views than u32 counts"),
             count: u32::try_from(self.bodies.len()).expect("fewer views than u32 counts"),
-            height: opening.to_centimetres(self.height - body.translation().y),
+            along: opening.to_centimetres(opening.along(body.translation())),
             outward: opening.to_centimetres(outward),
-            falling: opening.to_centimetres(velocity.y),
+            sideways: opening.to_centimetres(sideways),
             angle: body.rotation().angle(),
             spin: body.angvel(),
         };
         // A body moved by its velocity alone feels no gravity and hits nothing, so it can't turn back onto this screen
         // once the other phone has it. It still shoves views in its way, as the real thing would.
         body.set_body_type(RigidBodyType::KinematicVelocityBased, true);
-        body.set_linvel(Vector::new(outward * opening.outward(), velocity.y), true);
-        self.bodies[index].presence = Presence::Leaving;
-        self.throws.push_back(throw);
+        body.set_linvel(edge.outward() * outward + edge.along() * sideways, true);
+        self.bodies[index].presence = Presence::Leaving(edge);
+        self.throws.push_back((edge, throw));
+        true
     }
 
-    /// Takes the view at `index`, thrown to the other phone, out of the world once all of it is beyond the open edge.
+    /// Takes the view at `index`, thrown through `opening`, out of the world once all of it is beyond the edge.
     fn put_away_if_gone(&mut self, index: usize, opening: Opening) {
         let body = &self.bodies[index];
         let bounds = self.physics.colliders[body.collider].compute_aabb();
-        let nearest = match opening.edge {
-            Edge::Left => bounds.maxs.x,
-            Edge::Right => bounds.mins.x,
-        };
-        if !opening.is_beyond(nearest) {
+        let corners = [
+            bounds.mins,
+            bounds.maxs,
+            Vector::new(bounds.mins.x, bounds.maxs.y),
+            Vector::new(bounds.maxs.x, bounds.mins.y),
+        ];
+        let nearest = corners
+            .into_iter()
+            .map(|corner| opening.beyond(corner))
+            .fold(f32::INFINITY, f32::min);
+        if nearest <= 0.0 {
             return;
         }
         self.physics.bodies[body.handle].set_enabled(false);
@@ -925,7 +1001,7 @@ impl World {
     fn motion(&self) -> Motion {
         let is_moving = self.bodies.iter().any(|body| match body.presence {
             Presence::Here => !self.physics.bodies[body.handle].is_sleeping(),
-            Presence::Leaving => true,
+            Presence::Leaving(_) => true,
             Presence::Away => false,
         });
         if is_moving {
@@ -939,20 +1015,35 @@ fn is_positive(value: f32) -> bool {
     value.is_finite() && value > 0.0
 }
 
+/// `centre`, moved if it must be so a body `half` its size across stays between 0 and `size`, or in the middle of a
+/// space too small for it.
+fn between(centre: f32, half: f32, size: f32) -> f32 {
+    centre.clamp(half.min(size / 2.0), (size - half).max(size / 2.0))
+}
+
 /// Adds the four walls, just outside the area from `(0, 0)` to `(width, height)` in metres, as one fixed body, and
-/// returns that body and its side walls. The floor and the ceiling reach far past the sides, so a view thrown in
-/// through an open side lands on the floor even before it's on the screen.
-fn add_walls(physics: &mut PhysicsWorld, width: f32, height: f32) -> (RigidBodyHandle, SideWalls) {
+/// returns that body and the walls' colliders. Each wall reaches far past the ones across its ends, so a view thrown in
+/// through an open edge meets the walls along it even before it's on the screen: one coming in through a side lands on
+/// the floor.
+fn add_walls(physics: &mut PhysicsWorld, width: f32, height: f32) -> (RigidBodyHandle, Walls) {
     let walls = physics.insert_body(RigidBodyBuilder::fixed());
     let half = WALL_THICKNESS / 2.0;
     let across = ColliderBuilder::cuboid(width / 2.0 + WALL_THICKNESS, half);
     let along = ColliderBuilder::cuboid(half, height / 2.0 + WALL_THICKNESS);
     let mut add = |side: ColliderBuilder| physics.insert_collider(side.friction(FRICTION), Some(walls));
-    add(across.clone().translation(Vector::new(width / 2.0, height + half)));
-    add(across.translation(Vector::new(width / 2.0, -half)));
+    let bottom = add(across.clone().translation(Vector::new(width / 2.0, height + half)));
+    let top = add(across.translation(Vector::new(width / 2.0, -half)));
     let left = add(along.clone().translation(Vector::new(-half, height / 2.0)));
     let right = add(along.translation(Vector::new(width + half, height / 2.0)));
-    (walls, SideWalls { left, right })
+    (
+        walls,
+        Walls {
+            left,
+            right,
+            top,
+            bottom,
+        },
+    )
 }
 
 /// Adds a body the shape of `frame`, at its place, starting to spin at `spin` radians per second.

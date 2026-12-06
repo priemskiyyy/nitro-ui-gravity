@@ -3,14 +3,14 @@
 use std::ptr;
 
 use gravity_core::{
-    GRAVITY_EDGE_LEFT, GRAVITY_EDGE_RIGHT, GRAVITY_THROW_SIZE, GravityFrame, GravityImpact, GravityPose, GravityWorld,
-    gravity_world_add, gravity_world_advance, gravity_world_attract, gravity_world_blast, gravity_world_catch,
-    gravity_world_create, gravity_world_destroy, gravity_world_drag, gravity_world_grab, gravity_world_impact,
-    gravity_world_is_sling_loaded, gravity_world_join, gravity_world_open_edge, gravity_world_pin,
-    gravity_world_release, gravity_world_set_bounciness, gravity_world_set_density, gravity_world_set_gravity,
-    gravity_world_set_gravity_scale, gravity_world_set_jolt, gravity_world_set_time_scale, gravity_world_sling,
-    gravity_world_steady, gravity_world_stop_attracting, gravity_world_take_throw, gravity_world_toss,
-    gravity_world_unpin, gravity_world_write_poses,
+    GRAVITY_EDGE_BOTTOM, GRAVITY_EDGE_LEFT, GRAVITY_EDGE_RIGHT, GRAVITY_EDGE_TOP, GRAVITY_THROW_SIZE, GravityFrame,
+    GravityImpact, GravityPose, GravityWorld, gravity_world_add, gravity_world_advance, gravity_world_attract,
+    gravity_world_blast, gravity_world_catch, gravity_world_create, gravity_world_destroy, gravity_world_drag,
+    gravity_world_grab, gravity_world_impact, gravity_world_is_sling_loaded, gravity_world_join,
+    gravity_world_open_edge, gravity_world_pin, gravity_world_release, gravity_world_set_bounciness,
+    gravity_world_set_density, gravity_world_set_gravity, gravity_world_set_gravity_scale, gravity_world_set_jolt,
+    gravity_world_set_time_scale, gravity_world_sling, gravity_world_steady, gravity_world_stop_attracting,
+    gravity_world_take_throw, gravity_world_toss, gravity_world_unpin, gravity_world_write_poses,
 };
 
 const WIDTH: f32 = 400.0;
@@ -139,16 +139,18 @@ impl World {
         unsafe { gravity_world_open_edge(self.pointer, edge, points_per_centimetre, gap) };
     }
 
-    fn take_throw(&mut self) -> Option<[u8; GRAVITY_THROW_SIZE]> {
+    /// The oldest throw not taken yet, if any: the edge it went out through, and its bytes.
+    fn take_throw(&mut self) -> Option<(u32, [u8; GRAVITY_THROW_SIZE])> {
+        let mut edge = u32::MAX;
         let mut bytes = [0; GRAVITY_THROW_SIZE];
-        // SAFETY: the world is live and only this call uses it, and `bytes` has room for a throw.
-        let was_taken = unsafe { gravity_world_take_throw(self.pointer, bytes.as_mut_ptr()) };
-        was_taken.then_some(bytes)
+        // SAFETY: the world is live and only this call uses it, `edge` has room for an edge, and `bytes` for a throw.
+        let was_taken = unsafe { gravity_world_take_throw(self.pointer, &raw mut edge, bytes.as_mut_ptr()) };
+        was_taken.then_some((edge, bytes))
     }
 
-    fn catch(&mut self, throw: &[u8; GRAVITY_THROW_SIZE]) -> bool {
+    fn catch(&mut self, edge: u32, throw: &[u8; GRAVITY_THROW_SIZE]) -> bool {
         // SAFETY: the world is live and only this call uses it, and `throw` holds a throw's bytes.
-        unsafe { gravity_world_catch(self.pointer, throw.as_ptr()) }
+        unsafe { gravity_world_catch(self.pointer, edge, throw.as_ptr()) }
     }
 
     fn impact(&self) -> GravityImpact {
@@ -1084,9 +1086,9 @@ fn slinging_another_view_lets_the_first_one_fall() {
 struct Throw {
     index: u32,
     count: u32,
-    height: f32,
+    along: f32,
     outward: f32,
-    falling: f32,
+    sideways: f32,
     angle: f32,
     spin: f32,
 }
@@ -1097,14 +1099,14 @@ fn word(bytes: &[u8; GRAVITY_THROW_SIZE], index: usize) -> [u8; 4] {
 }
 
 fn read_throw(bytes: &[u8; GRAVITY_THROW_SIZE]) -> Throw {
-    assert_eq!(&bytes[..4], b"GTH1", "a throw starts with its magic");
+    assert_eq!(&bytes[..4], b"GTH2", "a throw starts with its magic");
     let float = |index| f32::from_le_bytes(word(bytes, index));
     Throw {
         index: u32::from_le_bytes(word(bytes, 1)),
         count: u32::from_le_bytes(word(bytes, 2)),
-        height: float(3),
+        along: float(3),
         outward: float(4),
-        falling: float(5),
+        sideways: float(5),
         angle: float(6),
         spin: float(7),
     }
@@ -1112,12 +1114,12 @@ fn read_throw(bytes: &[u8; GRAVITY_THROW_SIZE]) -> Throw {
 
 fn throw_bytes(throw: &Throw) -> [u8; GRAVITY_THROW_SIZE] {
     let words = [
-        *b"GTH1",
+        *b"GTH2",
         throw.index.to_le_bytes(),
         throw.count.to_le_bytes(),
-        throw.height.to_le_bytes(),
+        throw.along.to_le_bytes(),
         throw.outward.to_le_bytes(),
-        throw.falling.to_le_bytes(),
+        throw.sideways.to_le_bytes(),
         throw.angle.to_le_bytes(),
         throw.spin.to_le_bytes(),
     ];
@@ -1128,14 +1130,15 @@ fn throw_bytes(throw: &Throw) -> [u8; GRAVITY_THROW_SIZE] {
     bytes
 }
 
-/// A throw of the only view of a fall, 4 centimetres above the floor, going out at `outward` centimetres a second.
+/// A throw of the only view of a fall, 4 centimetres along the edge, which is above the floor on a side edge, going out
+/// at `outward` centimetres a second.
 fn level_throw(outward: f32) -> Throw {
     Throw {
         index: 0,
         count: 1,
-        height: 4.0,
+        along: 4.0,
         outward,
-        falling: 0.0,
+        sideways: 0.0,
         angle: 0.0,
         spin: 0.0,
     }
@@ -1157,7 +1160,11 @@ fn a_view_slid_out_through_the_open_edge_is_thrown_once_and_flies_off_the_screen
 
     world.settle();
 
-    assert!(world.take_throw().is_some(), "it wasn't thrown");
+    assert_eq!(
+        world.take_throw().map(|(edge, _)| edge),
+        Some(GRAVITY_EDGE_RIGHT),
+        "it wasn't thrown"
+    );
     assert!(world.take_throw().is_none(), "it was thrown twice");
     // Its centre started at 200, so its left edge is past the screen's right edge at 400 once it's moved 230.
     assert!(world.poses()[0].x > 230.0, "it's still on the screen");
@@ -1188,13 +1195,13 @@ fn a_view_dragged_out_through_the_open_edge_is_let_go_and_thrown_with_where_and_
     world.drag(200.0, 770.0);
     world.run(1.0);
 
-    let throw = read_throw(&world.take_throw().expect("it wasn't thrown"));
+    let throw = read_throw(&world.take_throw().expect("it wasn't thrown").1);
     assert_eq!((throw.index, throw.count), (1, 2));
     // On the floor, its centre was 30 points up: half a centimetre at 60 points a centimetre.
-    assert_near(throw.height, 0.5, 0.1);
+    assert_near(throw.along, 0.5, 0.1);
     assert!(throw.outward > 0.0, "it wasn't going out");
     assert!(
-        [throw.falling, throw.angle, throw.spin]
+        [throw.sideways, throw.angle, throw.spin]
             .iter()
             .all(|number| number.is_finite()),
         "{throw:?}"
@@ -1219,7 +1226,7 @@ fn views_beyond_the_open_edge_when_it_opens_wait_there_without_moving() {
 fn a_caught_view_comes_in_through_the_open_edge_where_it_left_the_other_screen() {
     let mut world = waiting_view(2.0);
 
-    assert!(world.catch(&throw_bytes(&level_throw(40.0))));
+    assert!(world.catch(GRAVITY_EDGE_LEFT, &throw_bytes(&level_throw(40.0))));
 
     // Its centre is 2 centimetres, 100 points, left of the screen, as the other screen's edge is, and 4 centimetres,
     // 200 points, above the floor at 800. It started at (-100, 400).
@@ -1232,10 +1239,13 @@ fn a_caught_view_comes_in_through_the_open_edge_where_it_left_the_other_screen()
 fn a_caught_view_moves_in_at_the_throws_speed_in_this_screens_points() {
     let mut world = waiting_view(0.0);
     world.set_gravity_scale(0.0);
-    world.catch(&throw_bytes(&Throw {
-        falling: -10.0,
-        ..level_throw(40.0)
-    }));
+    world.catch(
+        GRAVITY_EDGE_LEFT,
+        &throw_bytes(&Throw {
+            sideways: 10.0,
+            ..level_throw(40.0)
+        }),
+    );
     let caught = world.poses()[0];
 
     world.advance(FRAME);
@@ -1251,11 +1261,14 @@ fn a_view_caught_turned_and_spinning_comes_in_turned_and_spinning() {
     let mut world = waiting_view(0.0);
     world.set_gravity_scale(0.0);
 
-    world.catch(&throw_bytes(&Throw {
-        angle: 0.5,
-        spin: 3.0,
-        ..level_throw(40.0)
-    }));
+    world.catch(
+        GRAVITY_EDGE_LEFT,
+        &throw_bytes(&Throw {
+            angle: 0.5,
+            spin: 3.0,
+            ..level_throw(40.0)
+        }),
+    );
     let caught = world.poses()[0];
     world.advance(FRAME);
 
@@ -1268,7 +1281,7 @@ fn a_view_pushed_out_slowly_still_comes_all_the_way_in() {
     let mut world = waiting_view(0.0);
     world.set_gravity_scale(0.0);
 
-    world.catch(&throw_bytes(&level_throw(0.0)));
+    world.catch(GRAVITY_EDGE_LEFT, &throw_bytes(&level_throw(0.0)));
     world.run(0.5);
 
     // Its centre starts on the edge, at 0, and its right edge is on the screen once it's 30 points in.
@@ -1279,10 +1292,13 @@ fn a_view_pushed_out_slowly_still_comes_all_the_way_in() {
 fn a_view_caught_low_comes_in_on_the_floor_and_not_below_it() {
     let mut world = waiting_view(0.0);
 
-    world.catch(&throw_bytes(&Throw {
-        height: -5.0,
-        ..level_throw(40.0)
-    }));
+    world.catch(
+        GRAVITY_EDGE_LEFT,
+        &throw_bytes(&Throw {
+            along: -5.0,
+            ..level_throw(40.0)
+        }),
+    );
 
     // Half its height above the floor at 800, at 770, from 400.
     assert_near(world.poses()[0].y, 370.0, 0.01);
@@ -1292,7 +1308,7 @@ fn a_view_caught_low_comes_in_on_the_floor_and_not_below_it() {
 fn a_view_caught_is_not_thrown_straight_back_while_it_comes_in() {
     let mut world = waiting_view(1.0);
 
-    world.catch(&throw_bytes(&level_throw(40.0)));
+    world.catch(GRAVITY_EDGE_LEFT, &throw_bytes(&level_throw(40.0)));
     world.settle();
 
     assert!(world.take_throw().is_none(), "it was thrown back");
@@ -1309,12 +1325,13 @@ fn a_view_thrown_from_one_phone_lands_on_the_other() {
     thrower.set_gravity(1.0, 0.0);
 
     thrower.settle();
-    let throw = thrower.take_throw().expect("it wasn't thrown");
-    let is_caught = catcher.catch(&throw);
+    let (edge, throw) = thrower.take_throw().expect("it wasn't thrown");
+    let is_caught = catcher.catch(GRAVITY_EDGE_LEFT, &throw);
     catcher.set_gravity(1.0, 0.0);
     catcher.settle();
 
     // Tilted the same way, it slides across the other screen to its right wall: its centre at 370, from -100.
+    assert_eq!(edge, GRAVITY_EDGE_RIGHT);
     assert!(is_caught);
     assert_near(catcher.poses()[0].x, 470.0, 1.0);
 }
@@ -1326,20 +1343,29 @@ fn throws_for_another_fall_and_bytes_that_arent_a_throw_are_left_alone() {
     not_a_throw[0] = b'X';
 
     let caught = [
-        world.catch(&throw_bytes(&Throw {
-            count: 2,
-            ..level_throw(40.0)
-        })),
-        world.catch(&throw_bytes(&Throw {
-            index: 1,
-            count: 1,
-            ..level_throw(40.0)
-        })),
-        world.catch(&throw_bytes(&Throw {
-            outward: f32::NAN,
-            ..level_throw(40.0)
-        })),
-        world.catch(&not_a_throw),
+        world.catch(
+            GRAVITY_EDGE_LEFT,
+            &throw_bytes(&Throw {
+                count: 2,
+                ..level_throw(40.0)
+            }),
+        ),
+        world.catch(
+            GRAVITY_EDGE_LEFT,
+            &throw_bytes(&Throw {
+                index: 1,
+                count: 1,
+                ..level_throw(40.0)
+            }),
+        ),
+        world.catch(
+            GRAVITY_EDGE_LEFT,
+            &throw_bytes(&Throw {
+                outward: f32::NAN,
+                ..level_throw(40.0)
+            }),
+        ),
+        world.catch(GRAVITY_EDGE_LEFT, &not_a_throw),
     ];
 
     assert_eq!(caught, [false; 4]);
@@ -1350,7 +1376,7 @@ fn throws_for_another_fall_and_bytes_that_arent_a_throw_are_left_alone() {
 fn a_fall_with_no_open_edge_catches_nothing() {
     let mut world = World::new(&[frame(170.0, 370.0, 60.0, 60.0)]);
 
-    assert!(!world.catch(&throw_bytes(&level_throw(40.0))));
+    assert!(!world.catch(GRAVITY_EDGE_LEFT, &throw_bytes(&level_throw(40.0))));
     assert_eq!(world.poses()[0], GravityPose::default());
 }
 
@@ -1382,12 +1408,202 @@ fn a_view_dragged_out_and_thrown_back_is_no_longer_held_by_the_finger() {
     assert!(world.take_throw().is_some(), "it wasn't thrown");
 
     // The other phone tosses it gently back, while the finger is still out past the edge.
-    world.catch(&throw_bytes(&Throw {
-        index: 1,
-        count: 2,
-        ..level_throw(5.0)
-    }));
+    world.catch(
+        GRAVITY_EDGE_RIGHT,
+        &throw_bytes(&Throw {
+            index: 1,
+            count: 2,
+            ..level_throw(5.0)
+        }),
+    );
     world.settle();
 
     assert!(world.take_throw().is_none(), "the finger pulled it out again");
+}
+
+/// A view laid out off the screen above it, with `edge` open, 50 points a centimetre and `gap` centimetres away. Its
+/// centre starts at (200, -100).
+fn view_waiting_above(edge: u32, gap: f32) -> World {
+    let mut world = World::new(&[frame(170.0, -130.0, 60.0, 60.0)]);
+    world.open_edge(edge, 50.0, gap);
+    world
+}
+
+/// A view laid out off the screen below it, with its floor open, 50 points a centimetre and 1 centimetre away. Its
+/// centre starts at (200, 900).
+fn view_waiting_below() -> World {
+    let mut world = World::new(&[frame(170.0, 870.0, 60.0, 60.0)]);
+    world.open_edge(GRAVITY_EDGE_BOTTOM, 50.0, 1.0);
+    world
+}
+
+#[test]
+fn a_view_pulled_up_through_the_open_top_is_thrown_with_where_along_the_top_it_went() {
+    let mut world = World::new(&[frame(250.0, 370.0, 60.0, 60.0)]);
+    world.open_edge(GRAVITY_EDGE_TOP, 60.0, 1.0);
+    world.set_gravity(0.0, -1.0);
+
+    world.settle();
+
+    let (edge, bytes) = world.take_throw().expect("it wasn't thrown");
+    let throw = read_throw(&bytes);
+    assert_eq!(edge, GRAVITY_EDGE_TOP);
+    // Its centre was at 280, 80 points right of the middle of the top: 1.33 centimetres at 60 points a centimetre.
+    assert_near(throw.along, 80.0 / 60.0, 0.1);
+    assert!(throw.outward > 0.0, "it wasn't going out");
+    // Its bottom edge is above the screen once it has moved up 430.
+    assert!(world.poses()[0].y < -430.0, "it's still on the screen");
+}
+
+#[test]
+fn views_fall_out_through_an_open_floor() {
+    let mut world = World::new(&[frame(170.0, 370.0, 60.0, 60.0)]);
+    world.open_edge(GRAVITY_EDGE_BOTTOM, 60.0, 1.0);
+
+    world.settle();
+
+    let (edge, bytes) = world.take_throw().expect("it didn't fall out");
+    assert_eq!(edge, GRAVITY_EDGE_BOTTOM);
+    assert_near(read_throw(&bytes).along, 0.0, 0.1);
+    // Its top edge is below the screen once it has moved down 430.
+    assert!(world.poses()[0].y > 430.0, "it's still on the screen");
+}
+
+#[test]
+fn each_view_is_thrown_through_the_open_edge_it_went_out_of() {
+    let mut world = World::new(&[frame(20.0, 740.0, 60.0, 60.0), frame(320.0, 740.0, 60.0, 60.0)]);
+    world.open_edge(GRAVITY_EDGE_LEFT, 60.0, 1.0);
+    world.open_edge(GRAVITY_EDGE_RIGHT, 60.0, 1.0);
+    world.settle();
+
+    world.grab(0, 50.0, 770.0);
+    world.drag(-200.0, 770.0);
+    world.run(1.0);
+    world.grab(1, 350.0, 770.0);
+    world.drag(600.0, 770.0);
+    world.run(1.0);
+
+    let throws = [world.take_throw(), world.take_throw()]
+        .map(|throw| throw.map(|(edge, bytes)| (edge, read_throw(&bytes).index)));
+    assert_eq!(throws, [Some((GRAVITY_EDGE_LEFT, 0)), Some((GRAVITY_EDGE_RIGHT, 1))]);
+}
+
+#[test]
+fn a_view_caught_through_the_top_comes_in_where_it_left_the_other_screen() {
+    let mut world = view_waiting_above(GRAVITY_EDGE_TOP, 2.0);
+
+    let is_caught = world.catch(
+        GRAVITY_EDGE_TOP,
+        &throw_bytes(&Throw {
+            along: 1.0,
+            ..level_throw(40.0)
+        }),
+    );
+
+    // Its centre is 2 centimetres, 100 points, above the screen, and 1 centimetre, 50 points, right of the middle of
+    // the top at 200. It started at (200, -100).
+    assert!(is_caught);
+    let pose = world.poses()[0];
+    assert_near(pose.x, 50.0, 0.01);
+    assert_near(pose.y, 0.0, 0.01);
+}
+
+#[test]
+fn a_view_caught_through_the_top_moves_in_and_along_at_the_throws_speed() {
+    let mut world = view_waiting_above(GRAVITY_EDGE_TOP, 0.0);
+    world.set_gravity_scale(0.0);
+    world.catch(
+        GRAVITY_EDGE_TOP,
+        &throw_bytes(&Throw {
+            along: 0.0,
+            sideways: 10.0,
+            ..level_throw(40.0)
+        }),
+    );
+    let caught = world.poses()[0];
+
+    world.advance(FRAME);
+
+    // 40 centimetres a second down into the screen and 10 to the right, at 50 points a centimetre.
+    let pose = world.poses()[0];
+    assert_near(pose.y - caught.y, 2000.0 * FRAME, 0.5);
+    assert_near(pose.x - caught.x, 500.0 * FRAME, 0.5);
+}
+
+#[test]
+fn a_view_caught_through_the_top_comes_in_between_the_side_walls() {
+    let mut world = view_waiting_above(GRAVITY_EDGE_TOP, 0.0);
+
+    world.catch(
+        GRAVITY_EDGE_TOP,
+        &throw_bytes(&Throw {
+            along: 10.0,
+            ..level_throw(40.0)
+        }),
+    );
+
+    // Half its width inside the right wall at 400, at 370, from 200.
+    assert_near(world.poses()[0].x, 170.0, 0.01);
+}
+
+#[test]
+fn a_view_caught_through_the_floor_too_slowly_to_rise_in_falls_back_out() {
+    let mut world = view_waiting_below();
+
+    world.catch(GRAVITY_EDGE_BOTTOM, &throw_bytes(&level_throw(5.0)));
+    world.settle();
+
+    assert_eq!(world.take_throw().map(|(edge, _)| edge), Some(GRAVITY_EDGE_BOTTOM));
+}
+
+#[test]
+fn a_view_caught_through_the_floor_fast_enough_rises_onto_the_screen() {
+    let mut world = view_waiting_below();
+
+    world.catch(GRAVITY_EDGE_BOTTOM, &throw_bytes(&level_throw(20.0)));
+    let highest = (0..60)
+        .map(|_| {
+            world.advance(FRAME);
+            world.poses()[0].y
+        })
+        .fold(f32::INFINITY, f32::min);
+
+    // Its top edge, 30 points above its centre, is on the screen once its centre is above 830, from 900.
+    assert!(highest < -100.0, "it rose only to {highest}");
+}
+
+#[test]
+fn a_throw_through_an_edge_that_isnt_open_is_left_alone() {
+    let mut world = waiting_view(1.0);
+
+    assert!(!world.catch(GRAVITY_EDGE_RIGHT, &throw_bytes(&level_throw(40.0))));
+    assert_eq!(world.poses()[0], GravityPose::default());
+}
+
+#[test]
+fn views_laid_out_off_the_screen_wait_once_any_edge_opens() {
+    // Off to the left, with only the top open.
+    let mut world = World::new(&[frame(-130.0, 370.0, 60.0, 60.0)]);
+    world.open_edge(GRAVITY_EDGE_TOP, 50.0, 1.0);
+
+    world.run(1.0);
+
+    assert_eq!(world.poses()[0], GravityPose::default());
+    assert!(world.take_throw().is_none());
+}
+
+#[test]
+fn a_view_falling_out_at_a_slant_keeps_moving_sideways_as_it_leaves() {
+    let mut world = World::new(&[frame(20.0, 370.0, 60.0, 60.0)]);
+    world.open_edge(GRAVITY_EDGE_BOTTOM, 60.0, 1.0);
+    world.set_gravity(0.5, 1.0);
+    let frames = (0..600)
+        .take_while(|_| world.advance(FRAME) && world.take_throw().is_none())
+        .count();
+    assert!(frames < 600, "it wasn't thrown");
+    let thrown = world.poses()[0];
+
+    world.run(0.1);
+
+    assert!(world.poses()[0].x > thrown.x + 1.0, "it stopped moving right");
 }

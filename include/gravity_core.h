@@ -17,6 +17,8 @@ extern "C" {
 /// The edges of the screen that can open onto another phone's, for `gravity_world_open_edge`.
 #define GRAVITY_EDGE_LEFT 0u
 #define GRAVITY_EDGE_RIGHT 1u
+#define GRAVITY_EDGE_TOP 2u
+#define GRAVITY_EDGE_BOTTOM 3u
 
 /// How many bytes a throw takes, for `gravity_world_take_throw` and `gravity_world_catch`.
 #define GRAVITY_THROW_SIZE 32
@@ -134,18 +136,19 @@ bool gravity_world_advance(GravityWorld *_Nonnull world, float seconds);
 /// Writes each view's pose into `poses`, which has room for `count`, one per view, in the order of the frames.
 void gravity_world_write_poses(const GravityWorld *_Nonnull world, GravityPose *_Nullable poses, size_t count);
 
-/// Opens the wall along `edge`, `GRAVITY_EDGE_LEFT` or `GRAVITY_EDGE_RIGHT`, onto another phone's screen, which starts
-/// `gap` centimetres beyond it, on this screen of `points_per_centimetre`. A view whose centre then goes out through
-/// it, moving out, is thrown, and a view already beyond it waits there, out of the world, until it's caught.
+/// Opens the wall along `edge`, one of the `GRAVITY_EDGE_` constants, onto another phone's screen, which starts `gap`
+/// centimetres beyond it, on this screen of `points_per_centimetre`. Each edge opens once. A view whose centre then goes
+/// out through it, moving out, is thrown, and a view off the screen when an edge opens waits, out of the world, until
+/// it's caught.
 void gravity_world_open_edge(GravityWorld *_Nonnull world, uint32_t edge, float points_per_centimetre, float gap);
 
-/// Takes the oldest throw not taken yet, writes its `GRAVITY_THROW_SIZE` bytes to `bytes`, and returns whether there
-/// was one: the bytes to send to the other phone.
-bool gravity_world_take_throw(GravityWorld *_Nonnull world, uint8_t *_Nonnull bytes);
+/// Takes the oldest throw not taken yet, writes the edge it went out through to `edge` and its `GRAVITY_THROW_SIZE`
+/// bytes to `bytes`, and returns whether there was one: the bytes to send to the phone beyond that edge.
+bool gravity_world_take_throw(GravityWorld *_Nonnull world, uint32_t *_Nonnull edge, uint8_t *_Nonnull bytes);
 
-/// Catches the throw in the `GRAVITY_THROW_SIZE` bytes at `bytes`, from the other phone: the view comes in through
-/// the open edge where it left the other screen, as fast in centimetres. Returns whether it was caught.
-bool gravity_world_catch(GravityWorld *_Nonnull world, const uint8_t *_Nonnull bytes);
+/// Catches the throw in the `GRAVITY_THROW_SIZE` bytes at `bytes`, from the phone beyond `edge`: the view comes in
+/// through that edge where it left the other screen, as fast in centimetres. Returns whether it was caught.
+bool gravity_world_catch(GravityWorld *_Nonnull world, uint32_t edge, const uint8_t *_Nonnull bytes);
 
 #ifdef __cplusplus
 }
