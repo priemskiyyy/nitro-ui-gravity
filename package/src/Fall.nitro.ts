@@ -1,6 +1,9 @@
 import { Android, type HybridObject, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
+import type { Edge } from "./Edge";
+import type { Pair } from "./Pair.nitro";
+
 /**
  * Views falling under physics, from the moment they're dropped until they're restored.
  *
@@ -126,6 +129,21 @@ export declare class Fall extends HybridObject {
    * @throws If the volume is outside 0 to 1.
    */
   setSoundVolume(volume: number): void;
+
+  /**
+   * Opens the screen's `edge` onto the phone `pair` links to, standing beside this one with its screen `gap`
+   * centimetres away, its other edge facing this one. A view thrown or slid out through the edge leaves this screen
+   * and comes in on the other at the same height and speed, in real centimetres, turned and spinning as it was. A
+   * view the other phone throws comes in here the same way. While no phone is linked, a view that goes out comes
+   * straight back in.
+   *
+   * Both phones must show the same views, dropped in the same order, as a throw names a view by its place in the
+   * fall. A view laid out beyond the edge when it opens is on the other phone: it waits there, out of the fall, until
+   * that phone throws it here. One edge opens at a time, and it stays open until the fall is restored.
+   *
+   * @throws If an edge is open already, the gap is negative or isn't finite, or the fall is being restored.
+   */
+  openEdge(edge: Edge, pair: Pair, gap: number): void;
 
   /**
    * How many frames a second the fall is drawn at, averaged over the last several: the screen's refresh rate while

@@ -2,6 +2,7 @@ import { Android, type HybridObject, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
 import type { Fall } from "./Fall.nitro";
+import type { Pair } from "./Pair.nitro";
 import type { ShakeSubscription } from "./ShakeSubscription";
 
 /** Drops NitroUI views under real physics, and tells when the phone is shaken. */
@@ -25,6 +26,12 @@ export declare class Gravity extends HybridObject {
    * motion sensors, so there a listener is never called.
    */
   static addOnShakeListener(listener: () => void): ShakeSubscription;
+
+  /**
+   * Starts looking for another phone running this app on the same Wi-Fi, and links to it once it's found, for falls
+   * to throw views across. Keep one pair at a time, and close it once it's no longer needed.
+   */
+  static pair(): Pair;
 }
 
 export * from "#nitro/Gravity";
