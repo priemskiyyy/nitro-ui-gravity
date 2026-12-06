@@ -118,7 +118,7 @@ The same Rust core, built as a static library for each ABI and linked into Nitro
 - The frame-rate chip reads `fall.getFrameRate()` four times a second, falling with the rest: the screen's rate while things move, about 15 once they rest, and 0 before the drop, since nothing runs.
 - The "Tap me mid-air" counter and the airplane switch keep working wherever they land.
 - A settings row takes taps on its icon and labels, beside its switch rather than around it: on Android, NitroUI fires a view's tap gesture along with its children's, so a switch's tap would press its row too.
-- The demo stays in portrait on Android too, as tilting the phone steers the pile. NitroUI 0.3 also leaves some views waiting on a layout after its activity is recreated, so a second recreation, such as turning the phone back, leaves the screen black.
+- The demo stays in portrait on Android too, as tilting the phone steers the pile. NitroUI 0.3 also leaves some views waiting on a layout after its activity is recreated, so turning the phone to landscape and back would leave the screen black.
 
 ## What's here
 
