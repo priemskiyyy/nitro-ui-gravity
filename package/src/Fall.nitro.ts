@@ -94,7 +94,7 @@ export declare class Fall extends HybridObject {
    * it, just past its edges, where a slingshot's forks would be. There's one sling, so a view in it already falls out,
    * and `unpin` takes a view out of it.
    *
-   * @throws If the view isn't falling here.
+   * @throws If the view isn't falling here, or the fall is being restored.
    */
   sling(view: View): void;
 
@@ -102,7 +102,7 @@ export declare class Fall extends HybridObject {
    * Sets how strongly gravity pulls, as a share of its usual strength: 0 lets the views float, 0.17 is the Moon's,
    * and 1 is where every fall starts. Shaking the phone still throws views about without gravity.
    *
-   * @throws If the scale is negative or not finite.
+   * @throws If the scale is negative, or not finite as a 32-bit float.
    */
   setGravityScale(scale: number): void;
 
@@ -117,7 +117,7 @@ export declare class Fall extends HybridObject {
    * Sets how fast time passes for the fall, as a share of real time: 0.25 plays it at a quarter of its speed, and 1,
    * where every fall starts, in real time. Knocks sound lower in slow motion, as a slowed recording would.
    *
-   * @throws If the scale isn't more than 0 and at most 1.
+   * @throws If the scale isn't more than 0 and at most 1 as a 32-bit float.
    */
   setTimeScale(scale: number): void;
 

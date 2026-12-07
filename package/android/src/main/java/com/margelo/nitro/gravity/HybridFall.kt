@@ -154,6 +154,8 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
 
   override fun sling(view: HybridViewSpec) {
     checkMainThread()
+    // Nothing would stretch or take away the band once the views start home.
+    check(restoration == null) { "A view can't go in the sling while the fall is being restored." }
     val index = indexOf(view)
     val slung = views[index].view
     // A view on screen is always in another, if only the window's root.
@@ -173,8 +175,12 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
 
   override fun setTimeScale(scale: Double) {
     checkMainThread()
-    require(scale > 0 && scale <= 1) { "Time's scale must be more than 0 and at most 1." }
-    timeScale = scale.toFloat()
+    // Rust keeps the scale as a 32-bit float, which a Double too small for one would reach as 0.
+    val narrowedScale = scale.toFloat()
+    require(narrowedScale > 0 && narrowedScale <= 1) {
+      "Time's scale must be more than 0 and at most 1, as a 32-bit float."
+    }
+    timeScale = narrowedScale
     world.setTimeScale(timeScale)
   }
 
@@ -219,8 +225,12 @@ class HybridFall internal constructor(views: Array<HybridViewSpec>, private val 
 
   override fun setGravityScale(scale: Double) {
     checkMainThread()
-    require(scale.isFinite() && scale >= 0) { "Gravity's scale must be a finite number, 0 or more." }
-    world.setGravityScale(scale.toFloat())
+    // Rust keeps the scale as a 32-bit float, which a Double too big for one would reach as infinity.
+    val narrowedScale = scale.toFloat()
+    require(narrowedScale.isFinite() && narrowedScale >= 0) {
+      "Gravity's scale must be 0 or more, and finite as a 32-bit float."
+    }
+    world.setGravityScale(narrowedScale)
     wake()
   }
 

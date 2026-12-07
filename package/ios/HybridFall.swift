@@ -145,6 +145,10 @@ final class HybridFall: HybridFallSpec {
 
   func sling(view: any HybridViewSpec) throws {
     dispatchPrecondition(condition: .onQueue(.main))
+    // Nothing would stretch or take away the band once the views start home.
+    guard restoration == nil else {
+      throw RuntimeError("A view can't go in the sling while the fall is being restored.")
+    }
     let index = try index(of: view)
     let slung = views[index].view
     // A view on screen is always in another, if only the window.
@@ -168,11 +172,13 @@ final class HybridFall: HybridFallSpec {
 
   func setTimeScale(scale: Double) throws {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard scale > 0, scale <= 1 else {
-      throw RuntimeError("Time's scale must be more than 0 and at most 1.")
+    // Rust keeps the scale as a 32-bit float, which a Double too small for one would reach as 0.
+    let narrowedScale = Float(scale)
+    guard narrowedScale > 0, narrowedScale <= 1 else {
+      throw RuntimeError("Time's scale must be more than 0 and at most 1, as a 32-bit float.")
     }
-    timeScale = Float(scale)
-    world.setTimeScale(scale)
+    timeScale = narrowedScale
+    world.setTimeScale(Double(narrowedScale))
   }
 
   func setSoundVolume(volume: Double) throws {
@@ -232,10 +238,12 @@ final class HybridFall: HybridFallSpec {
 
   func setGravityScale(scale: Double) throws {
     dispatchPrecondition(condition: .onQueue(.main))
-    guard scale.isFinite, scale >= 0 else {
-      throw RuntimeError("Gravity's scale must be a finite number, 0 or more.")
+    // Rust keeps the scale as a 32-bit float, which a Double too big for one would reach as infinity.
+    let narrowedScale = Float(scale)
+    guard narrowedScale.isFinite, narrowedScale >= 0 else {
+      throw RuntimeError("Gravity's scale must be 0 or more, and finite as a 32-bit float.")
     }
-    world.setGravityScale(scale)
+    world.setGravityScale(Double(narrowedScale))
     wake()
   }
 

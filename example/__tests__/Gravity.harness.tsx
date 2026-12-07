@@ -536,6 +536,17 @@ describe("Fall.setGravityScale", () => {
     }).toThrow(/0 or more/);
     await fall.restore();
   });
+
+  // Rust keeps the scale as a 32-bit float, where 1e39 is past the largest and would arrive as infinity.
+  it("refuses a scale too big for a 32-bit float", async () => {
+    const scene = await renderBoxes(1);
+    const fall = Gravity.drop(scene.boxes);
+
+    expect(() => {
+      fall.setGravityScale(1e39);
+    }).toThrow(/0 or more/);
+    await fall.restore();
+  });
 });
 
 describe("Fall.setBounciness", () => {
@@ -610,6 +621,17 @@ describe("Fall.setTimeScale", () => {
         fall.setTimeScale(scale);
       }).toThrow(/more than 0 and at most 1/);
     }
+    await fall.restore();
+  });
+
+  // Rust keeps the scale as a 32-bit float, where 1e-50 is below the smallest and would arrive as 0.
+  it("refuses a scale too small for a 32-bit float", async () => {
+    const scene = await renderBoxes(1);
+    const fall = Gravity.drop(scene.boxes);
+
+    expect(() => {
+      fall.setTimeScale(1e-50);
+    }).toThrow(/more than 0 and at most 1/);
     await fall.restore();
   });
 });
@@ -1001,6 +1023,19 @@ describe("Fall.sling", () => {
       fall.sling(only(scene.boxes, 1));
     }).toThrow(/falling here/);
     await fall.restore();
+  });
+
+  // The band would stay drawn, since nothing moves the view or takes the band away once the views start home.
+  it("refuses a view once the fall is being restored", async () => {
+    const scene = await renderBoxes(1);
+    const box = firstBox(scene);
+    const fall = Gravity.drop([box]);
+    const restoring = fall.restore();
+
+    expect(() => {
+      fall.sling(box);
+    }).toThrow(/being restored/);
+    await restoring;
   });
 });
 
