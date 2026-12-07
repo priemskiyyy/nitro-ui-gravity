@@ -292,13 +292,13 @@ packages:
     os: [win32]
 
   '@priemskiyyy/simulcast-react@0.4.0':
-    resolution: {integrity: sha512-eNWar+7nr+X+anTpIUajsJNw4yn/zuEp7kI+ejPRVAMIT4UQAtjoRP3nEtioQtyOcq0iN3j5kSddPansP0qLew==, tarball: https://npm.pkg.github.com/download/@priemskiyyy/simulcast-react/0.4.0/af589a455094db000cdc3502253de40337b98230}
+    resolution: {integrity: sha512-eNWar+7nr+X+anTpIUajsJNw4yn/zuEp7kI+ejPRVAMIT4UQAtjoRP3nEtioQtyOcq0iN3j5kSddPansP0qLew==}
     peerDependencies:
       '@priemskiyyy/simulcast': '>=0.4.0 <0.5'
       react: '>=19.2.0 <20'
 
   '@priemskiyyy/simulcast@0.4.0':
-    resolution: {integrity: sha512-Vx3fbKlcgA8phnEdJo8LhRIJWtGVsYz6jMORVZ+spadWrJ+yjB8nRIHbGgEc2MqN4gDZd5xC3OxrGUsQCnrc0Q==, tarball: https://npm.pkg.github.com/download/@priemskiyyy/simulcast/0.4.0/6ad7f270ae92ef55eada25c1f1bd651f22f57ad4}
+    resolution: {integrity: sha512-Vx3fbKlcgA8phnEdJo8LhRIJWtGVsYz6jMORVZ+spadWrJ+yjB8nRIHbGgEc2MqN4gDZd5xC3OxrGUsQCnrc0Q==}
     peerDependencies:
       vitest: '>=3'
     peerDependenciesMeta:
